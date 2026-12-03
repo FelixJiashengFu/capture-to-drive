@@ -30,7 +30,7 @@ for arch in arm64 x86_64; do
 done
 xcrun lipo -create "$scratch/CaptureToDrive-arm64" "$scratch/CaptureToDrive-x86_64" \
     -output "$package/Contents/MacOS/CaptureToDrive"
-xcrun lipo -verify_arch arm64 x86_64 "$package/Contents/MacOS/CaptureToDrive"
+xcrun lipo "$package/Contents/MacOS/CaptureToDrive" -verify_arch arm64 x86_64
 chmod 755 "$package/Contents/MacOS/CaptureToDrive"
 
 for size in 16 32 128 256 512; do
