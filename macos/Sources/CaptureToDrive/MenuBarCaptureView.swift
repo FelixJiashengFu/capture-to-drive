@@ -1,0 +1,187 @@
+import AppKit
+import SwiftUI
+
+// Select the property wrapper when the SDK also exports a State macro.
+private typealias DropTargetState = SwiftUI.State<Bool>
+
+@MainActor
+struct MenuBarCaptureView: View {
+    @ObservedObject var model: CaptureModel
+    let openMainWindow: () -> Void
+    let chooseImage: () -> Void
+    let chooseFolder: () -> Void
+    @DropTargetState private var dropTargeted = false
+
+    private var canUpload: Bool {
+        model.preview != nil && !model.currentQueued && !model.readingImage
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            header
+            preview
+            HStack(spacing: 8) {
+                if canUpload {
+                    secondary(pasteButton)
+                } else {
+                    prominent(pasteButton)
+                }
+                secondary(Button(action: chooseImage) {
+                    Label("选择图片…", systemImage: "folder").frame(maxWidth: .infinity)
+                })
+            }
+            .disabled(model.readingImage)
+            if canUpload {
+                prominent(Button(action: model.uploadCurrent) {
+                    Label("上传这张截图", systemImage: "arrow.up").frame(maxWidth: .infinity)
+                })
+            }
+            Divider()
+            UploadModeControls(model: model).font(.callout)
+            Divider()
+            status
+        }
+        .controlSize(.large)
+        .padding(16)
+        .frame(width: 344)
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "viewfinder")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(Color(red: 0.13, green: 0.30, blue: 0.23), in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("截图归档").font(.headline).accessibilityAddTraits(.isHeader)
+                Label {
+                    Text(model.firstCheck ? "正在查找 Drive" : model.targetAvailable ? "Drive 同步文件夹可用" : "Drive 待连接")
+                } icon: {
+                    Image(systemName: model.targetAvailable ? "externaldrive.fill" : "externaldrive")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .help(model.destinationLabel)
+            }
+            Spacer()
+            options
+        }
+    }
+
+    private var options: some View {
+        Menu {
+            Button(action: openMainWindow) {
+                Label("打开主窗口", systemImage: "macwindow")
+            }
+            Button(action: chooseFolder) {
+                Label("选择同步文件夹…", systemImage: "folder.badge.gearshape")
+            }
+            if model.targetAvailable {
+                Button(action: model.openFolder) {
+                    Label("打开同步文件夹", systemImage: "folder")
+                }
+            } else {
+                Button(action: model.openDesktopDrive) {
+                    Label("打开 Drive 桌面版", systemImage: "externaldrive")
+                }
+            }
+            Divider()
+            Button("退出截图归档", action: { NSApp.terminate(nil) })
+        } label: {
+            Image(systemName: "ellipsis.circle").font(.system(size: 19))
+                .frame(width: 28, height: 28)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel("截图归档选项")
+    }
+
+    private var preview: some View {
+        ZStack {
+            let shape = RoundedRectangle(cornerRadius: 14)
+            shape.fill(dropTargeted ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.045))
+            shape.strokeBorder(dropTargeted ? Color.accentColor : Color.secondary.opacity(0.45),
+                               style: StrokeStyle(lineWidth: 1, dash: model.preview == nil ? [4, 4] : []))
+            if let capture = model.preview {
+                Image(decorative: capture.preview, scale: 1)
+                    .resizable()
+                    .scaledToFit()
+                    .padding(9)
+                    .accessibilityLabel("当前截图预览，\(capture.preview.width) × \(capture.preview.height) 像素")
+            } else {
+                VStack(spacing: 6) {
+                    Image(systemName: "arrow.down.to.line")
+                        .font(.system(size: 22, weight: .medium))
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityHidden(true)
+                        .padding(.bottom, 3)
+                    Text("拖入一张图片").font(.subheadline.weight(.semibold))
+                }
+            }
+        }
+        .frame(height: 104)
+        .contentShape(Rectangle())
+        .dropDestination(for: URL.self) { urls, _ in
+            model.importImageFiles(urls)
+        } isTargeted: { dropTargeted = $0 }
+    }
+
+    private var pasteButton: some View {
+        Button(action: model.paste) {
+            Label("粘贴截图", systemImage: "document.on.clipboard").frame(maxWidth: .infinity)
+        }
+        .help("粘贴截图（⌘V）")
+    }
+
+    private var status: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: model.status.needsAttention ? "exclamationmark.circle" : "info.circle")
+                .foregroundStyle(model.status.needsAttention ? Color.orange : Color.secondary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(model.status.title).font(.caption.weight(.semibold))
+                if let detail = model.status.detail {
+                    Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 0)
+            if model.pending > 0 {
+                Button("重试（\(model.pending)）") { Task { await model.refresh() } }
+                    .help("重试 \(model.pending) 张待上传截图")
+            } else if !model.firstCheck && model.target == nil {
+                Button("选择文件夹…", action: chooseFolder)
+            }
+        }
+        .controlSize(.small)
+    }
+
+    @ViewBuilder
+    private func prominent(_ button: some View) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            button.buttonStyle(.glassProminent)
+        } else {
+            button.buttonStyle(.borderedProminent)
+        }
+        #else
+        button.buttonStyle(.borderedProminent)
+        #endif
+    }
+
+    @ViewBuilder
+    private func secondary(_ button: some View) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            button.buttonStyle(.glass)
+        } else {
+            button.buttonStyle(.bordered)
+        }
+        #else
+        button.buttonStyle(.bordered)
+        #endif
+    }
+}

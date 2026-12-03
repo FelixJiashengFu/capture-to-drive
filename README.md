@@ -6,22 +6,22 @@
 
 **截图，粘贴，归档到 Google Drive**
 
-原始分辨率 PNG · 断线不丢图 · macOS 与 Windows 同款体验 · 不需要登录任何账号
+原始分辨率 PNG · 断线自动重试 · macOS 菜单栏归档 · 工具内无需登录
 
 **简体中文** · [English](README.en.md)
 
 [![Release](https://img.shields.io/github/v/release/FelixJiashengFu/capture-to-drive?color=214c3b&label=release)](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest)
 [![Build macOS app](https://github.com/FelixJiashengFu/capture-to-drive/actions/workflows/build-macos.yml/badge.svg)](https://github.com/FelixJiashengFu/capture-to-drive/actions/workflows/build-macos.yml)
 ![Platforms](https://img.shields.io/badge/platform-macOS%2013%2B%20%7C%20Windows%20x64-214c3b)
-![Swift](https://img.shields.io/badge/Swift-5.9%20%C2%B7%20SwiftUI-214c3b)
+![Swift](https://img.shields.io/badge/Swift-SwiftUI%20%2B%20AppKit-214c3b)
 ![.NET](https://img.shields.io/badge/.NET-10%20%C2%B7%20WPF-214c3b)
 ![Dependencies](https://img.shields.io/badge/%E7%AC%AC%E4%B8%89%E6%96%B9%E4%BE%9D%E8%B5%96-0-3a7d5c)
 
 [下载](#下载) · [快速开始](#快速开始) · [功能特性](#功能特性) · [工作原理](#工作原理) · [常见问题](#常见问题) · [从源码构建](#从源码构建)
 
-<img src="docs/assets/app-preview.svg" width="880" alt="截图归档主界面示意图：左侧截图预览，右侧 Google Drive 目标与上传方式，底部状态栏">
+<img src="docs/assets/app-preview.svg" width="880" alt="截图归档 macOS 界面示意：左侧是主窗口，右侧是从系统菜单栏展开的上传面板，两处的液态玻璃开关均右对齐">
 
-<sub>界面示意图，按应用的实际布局、文案与配色绘制。两个平台的界面结构一致。</sub>
+<sub>macOS 界面示意。点击菜单栏的取景框图标打开上传面板，面板与主窗口共用上传设置。</sub>
 
 </div>
 
@@ -45,7 +45,7 @@
 
 | 系统 | 下载 | 大小 | 怎么打开 |
 | --- | --- | --- | --- |
-| macOS 13 及以上，Apple Silicon 和 Intel | [`CaptureToDrive-macOS-universal.zip`](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest/download/CaptureToDrive-macOS-universal.zip) | 约 0.3 MB | 解压后打开 `CaptureToDrive.app` |
+| macOS 13 及以上，Apple Silicon 和 Intel | [`CaptureToDrive-macOS-universal.zip`](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest/download/CaptureToDrive-macOS-universal.zip) | 约 0.5 MB | 解压后打开 `CaptureToDrive.app` |
 | Windows x64 | [`CaptureToDrive.exe`](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest/download/CaptureToDrive.exe) | 约 62 MB（内含运行时） | 双击运行 |
 
 > **首次打开的系统提示**
@@ -64,7 +64,9 @@
 
 先启动 Google Drive 桌面版并登录，再打开「截图归档」。工具会自动查找「我的云端硬盘」，并把截图交给其中的「截图归档」文件夹同步。使用多个账号或镜像同步目录时，可以在应用里选择目标文件夹。
 
-「粘贴后自动上传」默认开启。关闭后，可以先预览，再点「上传这张截图」。同步目录暂时不可用时，已经提交的截图会保存在本机，恢复后自动重试。文件的云端同步状态可在 Google Drive 桌面版或网页查看。
+macOS 上也可以点菜单栏的取景框图标，直接粘贴截图、选择图片或从 Finder 拖入一张图片。关闭主窗口后，菜单栏面板仍可使用。主窗口与面板共用「导入后自动上传」和「不在本机保留」设置，两个开关均右对齐。macOS 26 起支持 Liquid Glass。
+
+「导入后自动上传」（Windows 上为「粘贴后自动上传」）默认开启。关闭后，可以先预览，再点「上传这张截图」。同步目录暂时不可用时，已经提交的截图会保存在本机，恢复后自动重试。文件的云端同步状态可在 Google Drive 桌面版或网页查看。
 
 [下载页](https://github.com/FelixJiashengFu/capture-to-drive/releases) · [Apple 截图快捷键](https://support.apple.com/zh-cn/guide/mac-help/mh26782/mac) · [Google Drive 桌面版](https://support.google.com/drive/answer/10838124?hl=zh-Hans)
 
@@ -75,10 +77,11 @@
 | | 功能 | 说明 |
 | --- | --- | --- |
 | 📋 | **粘贴即归档** | 按一下粘贴键，截图就进入 Drive 同步文件夹。也可以点界面上的「粘贴截图」按钮。 |
+| ⬆️ | **macOS 菜单栏上传** | 点击图标后，可粘贴、选图或拖入一张图片，也能直接切换上传方式。 |
 | 🖼️ | **原尺寸预览** | 粘贴后立刻显示预览，并标出 `PNG · 宽 × 高`，上传前能确认截对了没有。 |
 | 🔎 | **自动找到 Drive** | 自动识别 Google Drive 桌面版的「我的云端硬盘」，支持简体中文、繁体中文、英文、日文、韩文的目录名。 |
 | 📁 | **目标文件夹可选** | 多个账号、镜像同步目录，或者想存到别的位置，都可以手动选择同步文件夹。 |
-| ⏯️ | **两种上传方式** | 「粘贴后自动上传」默认开启；关闭后先预览，满意了再点「上传这张截图」。 |
+| ⏯️ | **两种上传方式** | 默认自动上传，也可以先预览，再点击「上传这张截图」。 |
 | 🔁 | **本机队列与自动重试** | 同步目录不可用时截图留在本机，应用打开期间每 12 秒重试一次，重新启动后也会继续。 |
 | 🛡️ | **不覆盖已有文件** | 先写临时文件再改名发布；遇到内容不同的同名文件就停下并提示。 |
 | 🚦 | **状态一目了然** | 底部状态栏显示当前进度，需要你处理时变色提醒；右侧面板显示 Drive「可用 / 待连接」和待上传数量。 |
@@ -93,6 +96,7 @@
 flowchart LR
     A["<b>系统截图</b><br/>⌃⇧⌘4 / Win+Shift+S"] --> B["<b>剪贴板</b>"]
     B -->|"⌘V / Ctrl+V"| C["<b>截图归档</b><br/>读取图片 · 预览<br/>编码为 PNG"]
+    M["<b>macOS 菜单栏</b><br/>选择或拖入图片"] --> C
     C --> D["<b>本机待上传目录</b><br/>Pending<br/>同步目录不可用时留在这里<br/>每 12 秒重试"]
     D -->|"同步目录可用"| E["<b>Drive 同步文件夹</b><br/>我的云端硬盘 / 截图归档"]
     E --> F["<b>Google Drive 桌面版</b><br/>负责上传"]
@@ -182,7 +186,7 @@ flowchart LR
 <details open>
 <summary><b>macOS</b></summary>
 
-在 macOS 上安装 Xcode 或 Xcode Command Line Tools，然后在仓库根目录执行以下命令。生成的 `.app` 和 ZIP 位于 `dist`，使用 ad hoc 签名。
+在 macOS 上安装 Xcode 或 Xcode Command Line Tools，然后在仓库根目录执行以下命令。使用 macOS 26 或更新的 SDK 构建可启用 Liquid Glass。生成的 `.app` 和 ZIP 位于 `dist`，使用 ad hoc 签名。
 
 ```bash
 swift test --package-path macos
@@ -222,7 +226,7 @@ capture-to-drive/
 └── CHANGELOG.md                    更新记录
 ```
 
-两个平台各用原生技术栈实现，没有第三方依赖：macOS 是 Swift 5.9 + SwiftUI + AppKit，Windows 是 C# + WPF。两边的队列逻辑、文件命名与界面文案保持一致。
+macOS 使用 Swift、SwiftUI 和 AppKit，Windows 使用 C# 和 WPF。两版均沿用相同的本机队列与文件命名规则，无第三方依赖。
 
 ## 验证状态
 

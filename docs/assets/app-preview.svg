@@ -1,74 +1,163 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 620" role="img" aria-label="截图归档主界面示意图" font-family="-apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 660" role="img" aria-label="截图归档的 macOS 主窗口、菜单栏上传面板和右对齐的液态玻璃开关">
   <defs>
-    <clipPath id="win"><rect x="0" y="0" width="960" height="620" rx="12"/></clipPath>
+    <linearGradient id="desktop" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#243d35"/><stop offset=".62" stop-color="#14251f"/><stop offset="1" stop-color="#0e1a16"/>
+    </linearGradient>
+    <radialGradient id="light" cx=".81" cy=".08" r=".72">
+      <stop stop-color="#76ad9c" stop-opacity=".52"/><stop offset="1" stop-color="#76ad9c" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glass" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#363f3d"/><stop offset=".49" stop-color="#252d2b"/><stop offset="1" stop-color="#202826"/>
+    </linearGradient>
+    <linearGradient id="glass-rim" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#c6e0d8" stop-opacity=".74"/><stop offset=".27" stop-color="#b4d1c8" stop-opacity=".29"/><stop offset="1" stop-color="#6f8a82" stop-opacity=".52"/>
+    </linearGradient>
+    <linearGradient id="thumb-fill" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#f0f9f6"/><stop offset=".65" stop-color="#a8c6bc"/><stop offset="1" stop-color="#78978e"/>
+    </linearGradient>
+    <clipPath id="desktop-frame"><rect width="1160" height="660" rx="25"/></clipPath>
+    <clipPath id="window-frame"><rect width="686" height="522" rx="21"/></clipPath>
+    <filter id="shadow" x="-.2" y="-.2" width="1.4" height="1.5">
+      <feDropShadow dx="0" dy="17" stdDeviation="18" flood-color="#050d0b" flood-opacity=".63"/>
+    </filter>
+
+    <symbol id="viewfinder" viewBox="0 0 24 24">
+      <path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3m-18 8v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="folder" viewBox="0 0 20 20">
+      <path d="M2 7V5a2 2 0 0 1 2-2h3.2l2 2H16a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7Zm0 1h16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="clipboard" viewBox="0 0 20 20">
+      <path d="M7 4H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2M8 7h4a1 1 0 0 0 1-1V4a1 1 0 0 0-1-1h-1a1 1 0 0 0-2 0H8a1 1 0 0 0-1 1v2a1 1 0 0 0 1 1Z" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="switch-on" viewBox="0 0 46 24">
+      <rect x=".5" y=".5" width="45" height="23" rx="11.5" fill="#337c58" stroke="#a9d5b9"/>
+      <rect x="20" y="3" width="23" height="18" rx="9" fill="url(#thumb-fill)" stroke="#e5f4ef" stroke-opacity=".85"/>
+    </symbol>
+    <symbol id="switch-off" viewBox="0 0 46 24">
+      <rect x=".5" y=".5" width="45" height="23" rx="11.5" fill="#414946" stroke="#a1aeaa"/>
+      <rect x="3" y="3" width="23" height="18" rx="9" fill="url(#thumb-fill)" stroke="#e5f4ef" stroke-opacity=".78"/>
+    </symbol>
+    <symbol id="sample" viewBox="0 0 320 200">
+      <rect width="320" height="200" rx="8" fill="#f2f5f1"/>
+      <path d="M0 8a8 8 0 0 1 8-8h304a8 8 0 0 1 8 8v18H0z" fill="#dfe7e0"/>
+      <circle cx="13" cy="13" r="3" fill="#84a08e"/><circle cx="23" cy="13" r="3" fill="#a6b9ab"/><circle cx="33" cy="13" r="3" fill="#b4c3b8"/>
+      <text x="28" y="54" font-size="15" font-weight="600" fill="#244637">归档示例</text>
+      <path d="M29 68h109M29 77h78" stroke="#b6c5ba" stroke-width="3" stroke-linecap="round"/>
+      <rect x="28" y="91" width="264" height="84" rx="6" fill="#fcfdfb" stroke="#d5ded6"/>
+      <path d="M42 113h236m-236 20h236m-236 20h236" stroke="#e9efea"/>
+      <path d="M44 151l32-9 30 4 32-18 31 7 31-14 31 2 43-15v54H44z" fill="#87b89d" fill-opacity=".24"/>
+      <path d="M44 151l32-9 30 4 32-18 31 7 31-14 31 2 43-15" fill="none" stroke="#287250" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="274" cy="108" r="3.6" fill="#287250"/>
+    </symbol>
   </defs>
-  <g clip-path="url(#win)">
-    <rect width="960" height="620" fill="#F4F3ED"/>
-    <rect width="960" height="36" fill="#E7E8E0"/>
-    <circle cx="22" cy="18" r="6" fill="#B7C3B8"/>
-    <circle cx="42" cy="18" r="6" fill="#CFD6CD"/>
-    <circle cx="62" cy="18" r="6" fill="#CFD6CD"/>
-    <text x="480" y="23" font-size="13" fill="#506057" text-anchor="middle">截图归档</text>
 
-    <!-- header -->
-    <rect x="24" y="54" width="46" height="46" rx="10" fill="#214C3B"/>
-    <g fill="none" stroke="#FFFEFA" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M37 72v-5h5M52 67h5v5M57 82v5h-5M42 87h-5v-5M47 85V71M42.5 75.5l4.500-4.5 4.5 4.5"/>
+  <g clip-path="url(#desktop-frame)" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" fill="#f2f6f3" color="#f2f6f3">
+    <rect width="1160" height="660" fill="url(#desktop)"/>
+    <rect width="1160" height="660" fill="url(#light)"/>
+    <path d="M621 660C744 503 879 623 1160 349v311Z" fill="#709a8b" opacity=".08"/>
+    <path d="M0 658c170-150 276-51 493-16 76 12 146 17 226 18H0Z" fill="#7ea294" opacity=".1"/>
+
+    <!-- Menu bar and the Capture to Drive status item -->
+    <rect width="1160" height="44" fill="#14231f" fill-opacity=".82"/>
+    <path d="M0 43.5h1160" stroke="#b5cfc3" stroke-opacity=".21"/>
+    <text x="35" y="29" font-size="16" font-weight="650">截图归档</text>
+    <text x="122" y="29" font-size="14" fill="#b8c7c0">编辑</text>
+    <text x="174" y="29" font-size="14" fill="#b8c7c0">显示</text>
+    <text x="226" y="29" font-size="14" fill="#b8c7c0">窗口</text>
+    <rect x="925" y="5" width="38" height="34" rx="10" fill="#92b5a6" fill-opacity=".3" stroke="#b7d3c8" stroke-opacity=".48"/>
+    <use href="#viewfinder" x="934" y="12" width="20" height="20"/>
+    <path d="M986 18q10-8 20 0m-17 4q7-5 14 0m-11 4q4-3 8 0" fill="none" stroke="#e7f0eb" stroke-width="1.8" stroke-linecap="round"/>
+    <circle cx="996" cy="29" r="1.2" fill="#e7f0eb"/>
+    <rect x="1024" y="15" width="25" height="13" rx="3" fill="none" stroke="#e7f0eb" stroke-width="1.35"/>
+    <rect x="1027" y="18" width="18" height="7" rx="1" fill="#e7f0eb"/>
+    <path d="M1051 19v5" stroke="#e7f0eb" stroke-width="1.45" stroke-linecap="round"/>
+    <circle cx="1090" cy="20" r="6.4" fill="none" stroke="#e7f0eb" stroke-width="1.7"/><path d="m1095 25 5 5" stroke="#e7f0eb" stroke-width="1.7" stroke-linecap="round"/>
+
+    <!-- Main window -->
+    <g transform="translate(35 103)">
+      <rect width="686" height="522" rx="21" fill="#222525" filter="url(#shadow)"/>
+      <g clip-path="url(#window-frame)">
+        <rect width="686" height="41" fill="#343838"/>
+        <path d="M0 40.5h686" stroke="#4e5752"/>
+        <circle cx="22" cy="20" r="5.8" fill="#ed7770"/><circle cx="42" cy="20" r="5.8" fill="#ebbd61"/><circle cx="62" cy="20" r="5.8" fill="#65bf84"/>
+        <text x="343" y="26" text-anchor="middle" font-size="13" font-weight="600" fill="#e0e8e3">截图归档</text>
+
+        <rect x="22" y="60" width="43" height="43" rx="11" fill="#214c3b"/>
+        <use href="#viewfinder" x="33" y="71" width="21" height="21"/>
+        <text x="79" y="79" font-size="23" font-weight="650">截图归档</text>
+        <text x="80" y="99" font-size="13.5" fill="#b4c1ba">把剪贴板中的截图保存到 Google Drive</text>
+        <rect x="549" y="65" width="115" height="29" rx="8" fill="#2c3330" stroke="#59655f"/>
+        <text x="606" y="84" font-size="12.5" text-anchor="middle">↗ Drive 网页版</text>
+
+        <rect x="22" y="125" width="421" height="336" rx="13" fill="#2a2e2c"/>
+        <text x="39" y="152" font-size="15" font-weight="650">截图预览</text>
+        <text x="426" y="152" text-anchor="end" font-size="12" fill="#b4c1ba" font-family="ui-monospace, SFMono-Regular, monospace">PNG · 1440 × 900</text>
+        <rect x="39" y="168" width="388" height="228" rx="10" fill="#1d2220"/>
+        <use href="#sample" x="62" y="176" width="342" height="214"/>
+        <rect x="39" y="413" width="101" height="31" rx="9" fill="#377b56"/>
+        <text x="89.5" y="433" font-size="13" font-weight="600" text-anchor="middle">粘贴截图</text>
+        <text x="152" y="433" font-size="13" fill="#b4c1ba">⌘V</text>
+
+        <rect x="456" y="125" width="208" height="156" rx="13" fill="#2a2e2c"/>
+        <text x="472" y="152" font-size="15" font-weight="650">Google Drive</text>
+        <rect x="610" y="134" width="38" height="23" rx="6" fill="#254b38"/>
+        <text x="629" y="150" font-size="11.5" fill="#bce8ca" font-weight="600" text-anchor="middle">可用</text>
+        <text x="472" y="176" font-size="12.2" fill="#c0ccc5">…/我的云端硬盘/截图归档</text>
+        <rect x="472" y="190" width="120" height="28" rx="7" fill="#343a37" stroke="#56625b"/>
+        <text x="532" y="208" font-size="12" text-anchor="middle">更改同步文件夹</text>
+        <rect x="472" y="228" width="120" height="28" rx="7" fill="#343a37" stroke="#56625b"/>
+        <text x="532" y="246" font-size="12" text-anchor="middle">打开同步文件夹</text>
+
+        <rect x="456" y="294" width="208" height="167" rx="13" fill="#2a2e2c"/>
+        <text x="472" y="322" font-size="15" font-weight="650">上传方式</text>
+        <text x="472" y="353" font-size="13.5">导入后自动上传</text>
+        <use href="#switch-on" x="602" y="336" width="46" height="24"/>
+        <text x="472" y="390" font-size="13.5">不在本机保留</text>
+        <use href="#switch-off" x="602" y="373" width="46" height="24"/>
+        <rect x="472" y="413" width="114" height="29" rx="7" fill="#323734" stroke="#545c57"/>
+        <text x="529" y="432" font-size="12" fill="#a4ada8" text-anchor="middle">上传这张截图</text>
+
+        <circle cx="29" cy="487" r="4" fill="#73c693"/>
+        <text x="43" y="492" font-size="13" font-weight="600">已写入 Drive 同步文件夹</text>
+        <text x="43" y="508" font-size="10.7" fill="#b1c0b7" font-family="ui-monospace, SFMono-Regular, monospace">Screenshot-2026-12-03_101530-3f9a1c0b7d2e.png</text>
+      </g>
+      <rect x=".5" y=".5" width="685" height="521" rx="21" fill="none" stroke="#80928a" stroke-opacity=".58"/>
     </g>
-    <text x="84" y="76" font-size="24" font-weight="600" fill="#182820">截图归档</text>
-    <text x="84" y="97" font-size="13" fill="#506057">把剪贴板中的截图保存到 Google Drive</text>
-    <rect x="812.5" y="60.5" width="123" height="34" rx="7" fill="#FFFEFA" stroke="#CFD6CD"/>
-    <text x="866" y="82" font-size="13" fill="#182820" text-anchor="middle">Drive 网页版</text>
-    <path d="M912 82l8-8m-6 0h6v6" fill="none" stroke="#182820" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
 
-    <!-- preview panel -->
-    <rect x="24.5" y="124.5" width="614" height="412" rx="11" fill="#FFFEFA" stroke="#CFD6CD"/>
-    <text x="40" y="153" font-size="15" font-weight="600" fill="#182820">截图预览</text>
-    <text x="622" y="153" font-size="12" fill="#506057" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Consolas, monospace">PNG  ·  2880 × 1800</text>
-    <rect x="40.5" y="166.5" width="582" height="310" rx="8" fill="#EBEFE8" stroke="#B7C3B8"/>
-    <!-- a stand-in capture -->
-    <g>
-      <rect x="107" y="183" width="448" height="278" rx="6" fill="#FFFFFF" stroke="#CFD6CD"/>
-      <rect x="107" y="183" width="448" height="24" rx="6" fill="#F1F2EC"/>
-      <rect x="107" y="199" width="448" height="8" fill="#F1F2EC"/>
-      <circle cx="121" cy="195" r="3.5" fill="#CFD6CD"/><circle cx="133" cy="195" r="3.5" fill="#CFD6CD"/><circle cx="145" cy="195" r="3.5" fill="#CFD6CD"/>
-      <rect x="127" y="223" width="150" height="10" rx="5" fill="#182820" opacity=".8"/>
-      <rect x="127" y="243" width="230" height="7" rx="3.5" fill="#CFD6CD"/>
-      <rect x="127" y="258" width="190" height="7" rx="3.5" fill="#CFD6CD"/>
-      <rect x="127" y="285" width="408" height="156" rx="5" fill="#F7F8F3" stroke="#E2E6DE"/>
-      <path d="M143 331h376M143 371h376M143 411h376" stroke="#E2E6DE"/>
-      <path d="M147 415l52-28 52 12 52-44 52 20 52-50 52 16 52-34" fill="none" stroke="#214C3B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M147 423l52-12 52 4 52-18 52 6 52-22 52 10 52-14" fill="none" stroke="#B98A3C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1 6"/>
+    <!-- Popover shown under the status item -->
+    <g transform="translate(761 49)">
+      <path d="M25 13h145l9-10q4-5 8 0l10 10h142q25 0 25 25v395q0 25-25 25H25Q0 458 0 433V38Q0 13 25 13Z" fill="url(#glass)" stroke="url(#glass-rim)" stroke-width="1.35" filter="url(#shadow)"/>
+      <path d="M25 14.5h145l10-10q3-4 6 0l10 10h142" fill="none" stroke="#e0f0ec" stroke-opacity=".37" stroke-linecap="round"/>
+      <rect x="19" y="32" width="38" height="38" rx="10" fill="#214c3b"/>
+      <use href="#viewfinder" x="29" y="42" width="18" height="18"/>
+      <text x="68" y="48" font-size="18" font-weight="650">截图归档</text>
+      <path d="M70 63h11m-12 0 2-4h8l3 4v4H69z" fill="none" stroke="#c3d1cb" stroke-width="1.45" stroke-linejoin="round"/>
+      <text x="89" y="68" font-size="12.5" fill="#c0d0c8">Drive 同步文件夹可用</text>
+      <circle cx="332" cy="51" r="11" fill="none" stroke="#c3d1cb" stroke-width="1.25"/>
+      <circle cx="328" cy="51" r="1.1"/><circle cx="332" cy="51" r="1.1"/><circle cx="336" cy="51" r="1.1"/>
+
+      <rect x="19" y="87" width="326" height="122" rx="14" fill="#1e2623" stroke="#738980" stroke-opacity=".67"/>
+      <use href="#sample" x="104" y="99" width="156" height="98"/>
+
+      <rect x="19" y="224" width="157" height="35" rx="17.5" fill="#0874c3" stroke="#8cd4fc" stroke-opacity=".8"/>
+      <use href="#clipboard" x="43" y="233" width="16" height="16"/>
+      <text x="68" y="246" font-size="14" font-weight="600">粘贴截图</text>
+      <rect x="189" y="224" width="156" height="35" rx="17.5" fill="#34423d" stroke="#9eafa6" stroke-opacity=".77"/>
+      <use href="#folder" x="214" y="234" width="16" height="16"/>
+      <text x="238" y="246" font-size="14" font-weight="600">选择图片…</text>
+
+      <path d="M19 277.5h326m-326 98h326" stroke="#81958c" stroke-opacity=".56"/>
+      <text x="19" y="309" font-size="14.5">导入后自动上传</text>
+      <use href="#switch-on" x="299" y="292" width="46" height="24"/>
+      <text x="19" y="347" font-size="14.5">不在本机保留</text>
+      <use href="#switch-off" x="299" y="330" width="46" height="24"/>
+
+      <circle cx="26" cy="399" r="6.2" fill="none" stroke="#b4c7bd" stroke-width="1.25"/>
+      <path d="M26 399v3" stroke="#b4c7bd" stroke-width="1.1" stroke-linecap="round"/>
+      <circle cx="26" cy="396.5" r=".75" fill="#b4c7bd"/>
+      <text x="39" y="404" font-size="13.5" font-weight="600">已写入 Drive 同步文件夹</text>
+      <text x="39" y="424" font-size="10.3" fill="#b4c7bd" font-family="ui-monospace, SFMono-Regular, monospace">Screenshot-2026-12-03_101530-3f9a1c0b7d2e.png</text>
     </g>
-    <rect x="40" y="490" width="104" height="34" rx="7" fill="#214C3B"/>
-    <text x="92" y="512" font-size="13" font-weight="600" fill="#FFFEFA" text-anchor="middle">粘贴截图</text>
-    <text x="158" y="512" font-size="13" fill="#506057" font-family="ui-monospace, SFMono-Regular, Consolas, monospace">⌘V  /  Ctrl + V</text>
-
-    <!-- destination panel -->
-    <rect x="654.5" y="124.5" width="281" height="166" rx="11" fill="#FFFEFA" stroke="#CFD6CD"/>
-    <text x="670" y="153" font-size="15" font-weight="600" fill="#182820">Google Drive</text>
-    <rect x="878" y="138" width="42" height="22" rx="4" fill="#E0EBE1"/>
-    <text x="899" y="153.5" font-size="12" font-weight="600" fill="#214C3B" text-anchor="middle">可用</text>
-    <text x="670" y="181" font-size="12.5" fill="#506057">…/我的云端硬盘/截图归档</text>
-    <rect x="670.5" y="196.5" width="249" height="34" rx="7" fill="#FFFEFA" stroke="#CFD6CD"/>
-    <text x="795" y="218" font-size="13" fill="#182820" text-anchor="middle">更改同步文件夹</text>
-    <rect x="670.5" y="240.5" width="249" height="34" rx="7" fill="#FFFEFA" stroke="#CFD6CD"/>
-    <text x="795" y="262" font-size="13" fill="#182820" text-anchor="middle">打开同步文件夹</text>
-
-    <!-- upload panel -->
-    <rect x="654.5" y="302.5" width="281" height="132" rx="11" fill="#FFFEFA" stroke="#CFD6CD"/>
-    <text x="670" y="331" font-size="15" font-weight="600" fill="#182820">上传方式</text>
-    <text x="670" y="363" font-size="13" fill="#182820">粘贴后自动上传</text>
-    <rect x="882" y="348" width="38" height="22" rx="11" fill="#214C3B"/>
-    <circle cx="909" cy="359" r="8" fill="#FFFEFA"/>
-    <rect x="670.5" y="384.5" width="249" height="34" rx="7" fill="#F4F3ED" stroke="#CFD6CD"/>
-    <text x="795" y="406" font-size="13" fill="#8A958D" text-anchor="middle">上传这张截图</text>
-
-    <!-- status bar -->
-    <rect x="24.5" y="548.5" width="911" height="52" rx="8" fill="#FFFEFA" stroke="#CFD6CD"/>
-    <circle cx="44" cy="568" r="4" fill="#214C3B"/>
-    <text x="60" y="572" font-size="13" font-weight="600" fill="#182820">已写入 Drive 同步文件夹</text>
-    <text x="60" y="590" font-size="11.5" fill="#506057" font-family="ui-monospace, SFMono-Regular, Consolas, monospace">Screenshot-2026-12-03_101530-3f9a1c0b7d2e.png</text>
   </g>
-  <rect x=".5" y=".5" width="959" height="619" rx="12" fill="none" stroke="#B7C3B8"/>
 </svg>

@@ -6,22 +6,22 @@
 
 **Screenshot, paste, archived in Google Drive**
 
-Full-resolution PNG · Nothing lost when Drive is offline · Same experience on macOS and Windows · No account sign-in
+Full-resolution PNG · Automatic offline retry · macOS menu bar uploads · No in-app sign-in
 
 [简体中文](README.md) · **English**
 
 [![Release](https://img.shields.io/github/v/release/FelixJiashengFu/capture-to-drive?color=214c3b&label=release)](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest)
 [![Build macOS app](https://github.com/FelixJiashengFu/capture-to-drive/actions/workflows/build-macos.yml/badge.svg)](https://github.com/FelixJiashengFu/capture-to-drive/actions/workflows/build-macos.yml)
 ![Platforms](https://img.shields.io/badge/platform-macOS%2013%2B%20%7C%20Windows%20x64-214c3b)
-![Swift](https://img.shields.io/badge/Swift-5.9%20%C2%B7%20SwiftUI-214c3b)
+![Swift](https://img.shields.io/badge/Swift-SwiftUI%20%2B%20AppKit-214c3b)
 ![.NET](https://img.shields.io/badge/.NET-10%20%C2%B7%20WPF-214c3b)
 ![Dependencies](https://img.shields.io/badge/third--party%20deps-0-3a7d5c)
 
 [Download](#download) · [Quick start](#quick-start) · [Features](#features) · [How it works](#how-it-works) · [FAQ](#faq) · [Build from source](#build-from-source)
 
-<img src="docs/assets/app-preview.svg" width="880" alt="Illustration of the main window: screenshot preview on the left, Google Drive destination and upload mode on the right, status bar at the bottom">
+<img src="docs/assets/app-preview.svg" width="880" alt="Illustration of the macOS main window and menu bar upload panel, both with right-aligned Liquid Glass switches">
 
-<sub>Illustration drawn from the app's actual layout, wording and colours. The interface is in Chinese and has the same structure on both platforms.</sub>
+<sub>macOS interface illustration. Click the viewfinder in the menu bar to open the upload panel. It shares the main window's upload settings.</sub>
 
 </div>
 
@@ -45,7 +45,7 @@ Get the builds from the **[Releases page](https://github.com/FelixJiashengFu/cap
 
 | System | Download | Size | How to open |
 | --- | --- | --- | --- |
-| macOS 13 or later, Apple Silicon and Intel | [`CaptureToDrive-macOS-universal.zip`](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest/download/CaptureToDrive-macOS-universal.zip) | about 0.3 MB | Unzip, then open `CaptureToDrive.app` |
+| macOS 13 or later, Apple Silicon and Intel | [`CaptureToDrive-macOS-universal.zip`](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest/download/CaptureToDrive-macOS-universal.zip) | about 0.5 MB | Unzip, then open `CaptureToDrive.app` |
 | Windows x64 | [`CaptureToDrive.exe`](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest/download/CaptureToDrive.exe) | about 62 MB (runtime included) | Double-click |
 
 > **First launch**
@@ -64,7 +64,9 @@ Get the builds from the **[Releases page](https://github.com/FelixJiashengFu/cap
 
 The tool finds "My Drive" by itself and hands captures to a folder named `截图归档` inside it. With several accounts or a mirrored sync folder, choose the destination folder in the app.
 
-"Upload after paste" (粘贴后自动上传) is on by default. Turn it off to preview first and then click "Upload this capture" (上传这张截图). When the sync folder is temporarily unavailable, submitted captures are kept locally and retried once it returns. Cloud sync status is shown by Google Drive for desktop or the Drive website.
+On macOS, click the viewfinder in the menu bar to paste a screenshot, choose an image, or drop one image from Finder. The panel stays available when the main window is closed. Both views share the same right-aligned upload and online-only switches. Liquid Glass is available on macOS 26 and later.
+
+"Upload after import" (导入后自动上传 on macOS, 粘贴后自动上传 on Windows) is on by default. Turn it off to preview first and then click "Upload this capture" (上传这张截图). When the sync folder is temporarily unavailable, submitted captures are kept locally and retried once it returns. Cloud sync status is shown by Google Drive for desktop or the Drive website.
 
 [Downloads](https://github.com/FelixJiashengFu/capture-to-drive/releases) · [Apple screenshot shortcuts](https://support.apple.com/guide/mac-help/mh26782/mac) · [Google Drive for desktop](https://support.google.com/drive/answer/10838124)
 
@@ -75,10 +77,11 @@ The tool finds "My Drive" by itself and hands captures to a folder named `截图
 | | Feature | Details |
 | --- | --- | --- |
 | 📋 | **Paste to archive** | One paste and the capture is in the Drive sync folder. There is also a "Paste" button in the window. |
+| ⬆️ | **macOS menu bar uploads** | Paste, choose, or drop one image and change the upload mode directly from the panel. |
 | 🖼️ | **Full-size preview** | The preview appears right after pasting, labelled `PNG · width × height`. |
 | 🔎 | **Finds Drive automatically** | Detects "My Drive" from Google Drive for desktop, including its Simplified Chinese, Traditional Chinese, English, Japanese and Korean folder names. |
 | 📁 | **Choose the destination** | Several accounts, a mirrored folder, or simply a different place: pick any sync folder by hand. |
-| ⏯️ | **Two upload modes** | Automatic after paste (default), or preview first and upload on click. |
+| ⏯️ | **Two upload modes** | Automatic upload by default, with an option to preview first and upload on click. |
 | 🔁 | **Local queue with retry** | Captures wait locally while the sync folder is unavailable. The app retries every 12 seconds while open and continues after a restart. |
 | 🛡️ | **No overwriting** | Writes a temporary file and renames it into place. Stops with a message on a same-name file with different content. |
 | 🚦 | **Clear status** | A status bar shows progress and changes colour when it needs you. The side panel shows whether Drive is available and how many captures are pending. |
@@ -93,6 +96,7 @@ The tool finds "My Drive" by itself and hands captures to a folder named `截图
 flowchart LR
     A["<b>System screenshot</b><br/>⌃⇧⌘4 / Win+Shift+S"] --> B["<b>Clipboard</b>"]
     B -->|"⌘V / Ctrl+V"| C["<b>Capture to Drive</b><br/>read image · preview<br/>encode as PNG"]
+    M["<b>macOS menu bar</b><br/>choose or drop an image"] --> C
     C --> D["<b>Local pending folder</b><br/>Pending<br/>captures wait here while the<br/>sync folder is unavailable<br/>retried every 12 s"]
     D -->|"sync folder available"| E["<b>Drive sync folder</b><br/>My Drive / 截图归档"]
     E --> F["<b>Google Drive for desktop</b><br/>does the upload"]
@@ -182,7 +186,7 @@ Settings (sync folder, automatic upload) are stored in `UserDefaults` under `com
 <details open>
 <summary><b>macOS</b></summary>
 
-Install Xcode or the Xcode Command Line Tools, then run the following from the repository root. The `.app` and ZIP are written to `dist` with an ad hoc signature.
+Install Xcode or the Xcode Command Line Tools, then run the following from the repository root. Build with the macOS 26 SDK or later to enable Liquid Glass. The `.app` and ZIP are written to `dist` with an ad hoc signature.
 
 ```bash
 swift test --package-path macos
@@ -222,7 +226,7 @@ capture-to-drive/
 └── CHANGELOG.md                    Release notes (Chinese)
 ```
 
-Each platform is written natively with no third-party dependencies: Swift 5.9 with SwiftUI and AppKit on macOS, C# with WPF on Windows. Queue logic, file naming and interface wording match across the two.
+The macOS app uses Swift, SwiftUI, and AppKit. The Windows app uses C# and WPF. Both share the same local queue and file naming rules and require no third-party dependencies.
 
 ## Verification status
 

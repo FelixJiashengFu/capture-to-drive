@@ -1,6 +1,7 @@
 import AppKit
 import CaptureCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 final class CaptureModel: ObservableObject {
@@ -10,7 +11,8 @@ final class CaptureModel: ObservableObject {
         var needsAttention = false
     }
 
-    @Published private(set) var preview: ClipboardImage?
+    @Published private(set) var preview: CaptureImage?
+    @Published private(set) var readingImage = false
     @Published private(set) var currentQueued = false
     @Published private(set) var target: DriveTarget?
     @Published private(set) var targetAvailable = false
@@ -61,11 +63,48 @@ final class CaptureModel: ObservableObject {
     }
 
     func paste() {
-        guard let capture = ClipboardImage.read() else {
+        guard !readingImage else { return }
+        guard let capture = CaptureImage.read() else {
             status = Status(title: "剪贴板里没有图片", detail: "按 ⌃⇧⌘4 截图后，再回来按 ⌘V。", needsAttention: true)
             return
         }
+        setPreview(capture)
+    }
 
+    func chooseImage() {
+        guard !readingImage else { return }
+        let picker = NSOpenPanel()
+        picker.title = "选择要归档的图片"
+        picker.prompt = "导入"
+        picker.allowedContentTypes = [.image]
+        picker.canChooseDirectories = false
+        picker.allowsMultipleSelection = false
+        guard picker.runModal() == .OK, let url = picker.url else { return }
+        importImageFiles([url])
+    }
+
+    @discardableResult
+    func importImageFiles(_ urls: [URL]) -> Bool {
+        guard !readingImage, !urls.isEmpty else { return false }
+        guard urls.count == 1, let url = urls.first, url.isFileURL else {
+            status = Status(title: "请一次拖入一张图片", needsAttention: true)
+            return false
+        }
+        readingImage = true
+        status = Status(title: "正在读取图片")
+        Task {
+            defer { readingImage = false }
+            do {
+                let capture = try await Task.detached(priority: .userInitiated) { try CaptureImage.read(file: url) }.value
+                setPreview(capture)
+            } catch {
+                status = Status(title: "无法读取图片", detail: "请试试 PNG、JPEG 或 HEIC 图片。", needsAttention: true)
+            }
+        }
+        return true
+    }
+
+    private func setPreview(_ capture: CaptureImage) {
         preview = capture
         currentQueued = false
         if autoUpload {
@@ -110,7 +149,7 @@ final class CaptureModel: ObservableObject {
         Task { await refresh() }
     }
 
-    func pollWhileOpen() async {
+    func pollWhileRunning() async {
         while !Task.isCancelled {
             await refresh()
             try? await Task.sleep(for: .seconds(12))
