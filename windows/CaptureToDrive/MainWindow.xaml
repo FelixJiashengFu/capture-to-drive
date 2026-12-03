@@ -1,0 +1,157 @@
+<Window x:Class="CaptureToDrive.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="截图归档" Icon="Assets/CaptureToDrive.ico" Width="1040" Height="704"
+        MinWidth="800" MinHeight="570" WindowStartupLocation="CenterScreen"
+        Background="{StaticResource Background}" Foreground="{StaticResource Ink}"
+        FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="14"
+        UseLayoutRounding="True" SnapsToDevicePixels="True" PreviewKeyDown="Window_PreviewKeyDown">
+    <Grid Margin="28,22,28,24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="20" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="12" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal">
+                <Border Width="48" Height="48" CornerRadius="10" Background="{StaticResource Accent}"
+                        VerticalAlignment="Center" Margin="0,0,14,0">
+                    <Path Width="27" Height="27" Stroke="White" StrokeThickness="1.9" Stretch="Uniform"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                          Data="M 8,3 L 3,3 3,8 M 18,3 L 23,3 23,8 M 3,18 L 3,23 8,23 M 18,23 L 23,23 23,18 M 13,19 L 13,8 M 9,12 L 13,8 17,12" />
+                </Border>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="截图归档" FontSize="28" FontWeight="SemiBold" />
+                    <TextBlock Text="把剪贴板中的截图保存到 Google Drive" Style="{StaticResource MutedText}" Margin="0,1,0,0" />
+                </StackPanel>
+            </StackPanel>
+            <Button Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource Action}"
+                    Click="OpenWeb_Click" AutomationProperties.Name="打开 Google Drive 网页版">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="Drive 网页版" />
+                    <Path Width="11" Height="11" Margin="9,0,0,0" Stretch="Uniform" VerticalAlignment="Center"
+                          Stroke="{StaticResource Accent}" StrokeThickness="1.25"
+                          Data="M 4,1 L 1,1 1,10 10,10 10,7 M 5,1 L 10,1 10,6 M 10,1 L 5,6" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="16" />
+                <ColumnDefinition Width="302" />
+            </Grid.ColumnDefinitions>
+            <Border Style="{StaticResource Panel}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="12" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="14" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <DockPanel LastChildFill="False">
+                        <TextBlock Text="截图预览" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="ImageSizeText" DockPanel.Dock="Right" VerticalAlignment="Center"
+                                   Style="{StaticResource MutedText}" FontFamily="Consolas, Microsoft YaHei UI" />
+                    </DockPanel>
+                    <Border Grid.Row="2" Background="{StaticResource Stage}" CornerRadius="8" ClipToBounds="True">
+                        <Grid>
+                            <Grid x:Name="EmptyPreview" Margin="12">
+                                <Rectangle RadiusX="6" RadiusY="6" Stroke="{StaticResource CanvasBorder}"
+                                           StrokeDashArray="4 5" StrokeThickness="1" />
+                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10">
+                                    <Border Width="60" Height="60" CornerRadius="12" Background="{StaticResource SoftAccent}">
+                                        <Path Width="32" Height="32" Stroke="{StaticResource Accent}" StrokeThickness="1.5"
+                                              Stretch="Uniform" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                              StrokeLineJoin="Round"
+                                              Data="M 6,1 L 1,1 1,6 M 22,1 L 27,1 27,6 M 1,22 L 1,27 6,27 M 22,27 L 27,27 27,22 M 7,8 L 21,8 21,20 7,20 Z M 7,18 L 12,13 16,17 18,15 21,18 M 16,11 L 17,11" />
+                                    </Border>
+                                    <TextBlock Text="粘贴一张截图" FontSize="20" FontWeight="SemiBold" TextAlignment="Center"
+                                               Margin="0,14,0,4" />
+                                    <TextBlock Text="先用 Win + Shift + S 截图，再回到这里粘贴" Style="{StaticResource MutedText}"
+                                               TextAlignment="Center" />
+                                </StackPanel>
+                            </Grid>
+                            <Image x:Name="PreviewImage" Visibility="Collapsed" Margin="12" Stretch="Uniform"
+                                   RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="当前截图预览" />
+                        </Grid>
+                    </Border>
+                    <StackPanel Grid.Row="4" Orientation="Horizontal">
+                        <Button x:Name="PasteButton" Content="粘贴截图" Style="{StaticResource PrimaryAction}"
+                                Width="114" AutomationProperties.AcceleratorKey="Ctrl+V" Click="Paste_Click" />
+                        <Border Style="{StaticResource KeyCap}" Margin="10,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="Ctrl + V" FontFamily="Consolas" FontSize="13" Foreground="{StaticResource Muted}" />
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" Focusable="False">
+                <StackPanel>
+                    <Border Style="{StaticResource Panel}">
+                        <StackPanel>
+                            <DockPanel LastChildFill="False">
+                                <TextBlock Text="Google Drive" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                                <Border x:Name="ConnectionBadge" DockPanel.Dock="Right" CornerRadius="5"
+                                        Background="{StaticResource SoftAttention}" Padding="8,4">
+                                    <TextBlock x:Name="ConnectionText" Text="检测中" Foreground="{StaticResource Attention}"
+                                               FontSize="12" FontWeight="SemiBold" />
+                                </Border>
+                            </DockPanel>
+                            <TextBlock x:Name="DestinationText" Text="正在查找 Drive 同步文件夹…" Style="{StaticResource MutedText}"
+                                       Margin="0,12,0,12" />
+                            <Button x:Name="ChooseFolderButton" Content="选择同步文件夹" Style="{StaticResource Action}"
+                                    HorizontalAlignment="Stretch" Click="ChooseFolder_Click" />
+                            <Button x:Name="OpenDriveButton" Content="打开 Drive 桌面版" Style="{StaticResource Action}"
+                                    Margin="0,8,0,0" Click="OpenDrive_Click" />
+                            <Button x:Name="OpenFolderButton" Content="打开同步文件夹" Style="{StaticResource Action}"
+                                    Margin="0,8,0,0" Visibility="Collapsed" Click="OpenFolder_Click" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Panel}" Margin="0,12,0,0">
+                        <StackPanel>
+                            <TextBlock Text="上传方式" Style="{StaticResource SectionTitle}" />
+                            <ToggleButton x:Name="AutomaticToggle" Content="粘贴后自动上传" Style="{StaticResource UploadToggle}"
+                                          Margin="0,5,0,6" Click="Automatic_Click" />
+                            <Button x:Name="UploadButton" Content="上传这张截图" Style="{StaticResource Action}"
+                                    IsEnabled="False" Click="Upload_Click" />
+                            <StackPanel x:Name="PendingPanel" Visibility="Collapsed" Margin="0,12,0,0">
+                                <Border Height="1" Background="{StaticResource Border}" Margin="0,0,0,10" />
+                                <DockPanel LastChildFill="True">
+                                    <Button x:Name="RetryButton" Content="重试" DockPanel.Dock="Right" MinHeight="28"
+                                            Style="{StaticResource Action}" Click="Retry_Click" />
+                                    <TextBlock x:Name="PendingText" Style="{StaticResource MutedText}" VerticalAlignment="Center" />
+                                </DockPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
+        <Border Grid.Row="4" Style="{StaticResource Panel}" Padding="14,10" x:Name="StatusBar">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="{StaticResource Accent}"
+                         VerticalAlignment="Top" Margin="0,7,10,0" />
+                <StackPanel Grid.Column="1">
+                    <TextBlock x:Name="StatusTitle" Text="等待截图" FontSize="13" FontWeight="SemiBold"
+                               AutomationProperties.LiveSetting="Polite" />
+                    <TextBlock x:Name="StatusDetail" Style="{StaticResource MutedText}" Visibility="Collapsed" Margin="0,1,0,0" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
