@@ -6,7 +6,7 @@ final class CaptureMenuBar: NSObject {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let popover = NSPopover()
 
-    init(model: CaptureModel, openMainWindow: @escaping () -> Void) {
+    init(model: CaptureModel, openMainWindow: @escaping () -> Void, quitCompletely: @escaping () -> Void) {
         super.init()
         let button = statusItem.button
         button?.image = NSImage(systemSymbolName: "viewfinder", accessibilityDescription: "截图归档")
@@ -19,11 +19,12 @@ final class CaptureMenuBar: NSObject {
         let view = MenuBarCaptureView(
             model: model,
             openMainWindow: { [weak self] in
-                self?.popover.close()
+                self?.closePanel()
                 openMainWindow()
             },
             chooseImage: { [weak self] in self?.presentPicker(model.chooseImage) },
-            chooseFolder: { [weak self] in self?.presentPicker(model.chooseFolder) }
+            chooseFolder: { [weak self] in self?.presentPicker(model.chooseFolder) },
+            quitCompletely: quitCompletely
         )
         popover.contentViewController = NSHostingController(rootView: view)
         popover.behavior = .transient
@@ -42,6 +43,10 @@ final class CaptureMenuBar: NSObject {
         }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
+    }
+
+    func closePanel() {
+        popover.close()
     }
 
     private func presentPicker(_ choose: () -> Void) {

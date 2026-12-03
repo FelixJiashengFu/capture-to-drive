@@ -64,7 +64,9 @@ Get the builds from the **[Releases page](https://github.com/FelixJiashengFu/cap
 
 The tool finds "My Drive" by itself and hands captures to a folder named `截图归档` inside it. With several accounts or a mirrored sync folder, choose the destination folder in the app.
 
-On macOS, click the viewfinder in the menu bar to paste a screenshot, choose an image, or drop one image from Finder. The panel stays available when the main window is closed. Both views share the same right-aligned upload and online-only switches. Liquid Glass is available on macOS 26 and later.
+On macOS, click the viewfinder in the menu bar to paste a screenshot, choose an image, or drop one image from Finder. Both views share the same right-aligned upload and online-only switches. Liquid Glass is available on macOS 26 and later.
+
+Pressing `⌘Q` or choosing Quit from the Dock removes the main window and Dock icon while the menu bar panel and queue keep running. Use Open Main Window (打开主窗口) in the panel to bring the window back. Choose Quit Capture to Drive Completely (完全退出截图归档) to stop the menu bar app and queue.
 
 "Upload after import" (导入后自动上传 on macOS, 粘贴后自动上传 on Windows) is on by default. Turn it off to preview first and then click "Upload this capture" (上传这张截图). When the sync folder is temporarily unavailable, submitted captures are kept locally and retried once it returns. Cloud sync status is shown by Google Drive for desktop or the Drive website.
 
