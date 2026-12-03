@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 // Select the property wrapper when the SDK also exports a State macro.
@@ -10,6 +9,7 @@ struct MenuBarCaptureView: View {
     let openMainWindow: () -> Void
     let chooseImage: () -> Void
     let chooseFolder: () -> Void
+    let quitCompletely: () -> Void
     @DropTargetState private var dropTargeted = false
 
     private var canUpload: Bool {
@@ -88,7 +88,7 @@ struct MenuBarCaptureView: View {
                 }
             }
             Divider()
-            Button("退出截图归档", action: { NSApp.terminate(nil) })
+            Button("完全退出截图归档", action: quitCompletely)
         } label: {
             Image(systemName: "ellipsis.circle").font(.system(size: 19))
                 .frame(width: 28, height: 28)
@@ -133,6 +133,7 @@ struct MenuBarCaptureView: View {
         Button(action: model.paste) {
             Label("粘贴截图", systemImage: "document.on.clipboard").frame(maxWidth: .infinity)
         }
+        .keyboardShortcut("v", modifiers: .command)
         .help("粘贴截图（⌘V）")
     }
 

@@ -1,3 +1,4 @@
+import CoreServices
 import SwiftUI
 
 @main
@@ -37,17 +38,62 @@ final class CaptureAppDelegate: NSObject, NSApplicationDelegate {
     var openMainWindow: (() -> Void)?
     private var menuBar: CaptureMenuBar?
     private var polling: Task<Void, Never>?
+    private var quitCompletelyRequested = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        menuBar = CaptureMenuBar(model: model) { [weak self] in self?.openMainWindow?() }
+        menuBar = CaptureMenuBar(
+            model: model,
+            openMainWindow: { [weak self] in self?.showMainWindow() },
+            quitCompletely: { [weak self] in self?.quitCompletely() }
+        )
         polling = Task { await model.pollWhileRunning() }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !quitCompletelyRequested, !hasSystemQuitReason,
+              sender.activationPolicy() == .regular, let menuBar,
+              sender.setActivationPolicy(.accessory) else { return .terminateNow }
+
+        menuBar.closePanel()
+        for window in sender.windows where window.canBecomeMain {
+            window.close()
+        }
+        return .terminateCancel
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        guard sender.activationPolicy() == .accessory else { return true }
+        menuBar?.closePanel()
+        showMainWindow()
+        return false
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         polling?.cancel()
+    }
+
+    private var hasSystemQuitReason: Bool {
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        // The system adds this parameter for logout, shutdown, restart, and Quit All.
+        return event?.eventID == kAEQuitApplication && event?.paramDescriptor(forKeyword: kAEQuitReason) != nil
+    }
+
+    private func showMainWindow() {
+        NSApp.setActivationPolicy(.regular)
+        openMainWindow?()
+        if #available(macOS 14.0, *) {
+            NSApp.activate()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    private func quitCompletely() {
+        quitCompletelyRequested = true
+        NSApp.terminate(nil)
     }
 }
