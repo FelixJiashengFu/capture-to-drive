@@ -93,9 +93,8 @@ The tool finds "My Drive" by itself and hands captures to a folder named `截图
 flowchart LR
     A["<b>System screenshot</b><br/>⌃⇧⌘4 / Win+Shift+S"] --> B["<b>Clipboard</b>"]
     B -->|"⌘V / Ctrl+V"| C["<b>Capture to Drive</b><br/>read image · preview<br/>encode as PNG"]
-    C --> D["<b>Local pending folder</b><br/>Pending"]
+    C --> D["<b>Local pending folder</b><br/>Pending<br/>captures wait here while the<br/>sync folder is unavailable<br/>retried every 12 s"]
     D -->|"sync folder available"| E["<b>Drive sync folder</b><br/>My Drive / 截图归档"]
-    D -.->|"unavailable: kept locally<br/>retried every 12 s"| D
     E --> F["<b>Google Drive for desktop</b><br/>does the upload"]
     F --> G["<b>Cloud</b>"]
 ```
