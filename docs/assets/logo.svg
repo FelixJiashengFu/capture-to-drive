@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="截图归档 Capture to Drive">
+  <rect x="48" y="48" width="928" height="928" rx="212" fill="#214C3B"/>
+  <g fill="none" stroke="#FFFEFA" stroke-width="42" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M277 400V297a20 20 0 0 1 20-20h103"/>
+    <path d="M624 277h103a20 20 0 0 1 20 20v103"/>
+    <path d="M747 624v103a20 20 0 0 1-20 20H624"/>
+    <path d="M400 747H297a20 20 0 0 1-20-20V624"/>
+    <path d="M512 670V402"/>
+    <path d="M418 496l94-94 94 94"/>
+  </g>
+</svg>
