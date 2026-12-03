@@ -1,0 +1,45 @@
+name: Build macOS app
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Run macOS tests
+        run: swift test --package-path macos
+
+      - name: Build and sign universal app bundle
+        run: bash macos/scripts/build-app.sh dist
+
+      - name: Smoke-test app startup
+        shell: bash
+        run: |
+          set -euo pipefail
+          open -n "$PWD/dist/CaptureToDrive.app"
+          for attempt in {1..10}; do
+            if pgrep -x CaptureToDrive >/dev/null; then
+              sleep 2
+              pgrep -x CaptureToDrive
+              exit 0
+            fi
+            sleep 1
+          done
+          echo 'CaptureToDrive did not start' >&2
+          exit 1
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: CaptureToDrive-macOS-universal
+          path: dist/CaptureToDrive-macOS-universal.zip
+          if-no-files-found: error
+          retention-days: 14
