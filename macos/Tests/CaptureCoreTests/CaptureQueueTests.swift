@@ -32,6 +32,15 @@ final class CaptureQueueTests: XCTestCase {
         XCTAssertEqual(second.remaining, 0)
     }
 
+    func testReleaseLeavesFilesOutsideASyncFolderAlone() throws {
+        let folder = try temporaryFolder()
+        let file = folder.appendingPathComponent("Screenshot-test.png")
+        try Data([0x89, 0x50]).write(to: file)
+
+        XCTAssertEqual(LocalCopy.release(["Screenshot-test.png", "missing.png"], in: folder), [])
+        XCTAssertEqual(try Data(contentsOf: file), Data([0x89, 0x50]))
+    }
+
     func testRetryNeverOverwritesADifferentExistingFile() async throws {
         let root = try temporaryFolder()
         let output = root.appendingPathComponent("Destination")
