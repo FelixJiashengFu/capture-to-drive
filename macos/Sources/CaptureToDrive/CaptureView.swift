@@ -143,6 +143,10 @@ struct CaptureView: View {
             Toggle("粘贴后自动上传", isOn: $model.autoUpload)
                 .toggleStyle(.switch)
                 .tint(green)
+            Toggle("不在本机保留", isOn: $model.onlineOnly)
+                .toggleStyle(.switch)
+                .tint(green)
+                .help("Google Drive 上传完成后，把截图设为“仅在线”，不占这台电脑的空间。")
             Button("上传这张截图", action: model.uploadCurrent)
                 .disabled(model.preview == nil || model.currentQueued)
             if model.pending > 0 {

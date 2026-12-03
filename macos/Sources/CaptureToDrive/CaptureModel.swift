@@ -21,20 +21,33 @@ final class CaptureModel: ObservableObject {
     @Published var autoUpload: Bool {
         didSet { preferences.set(autoUpload, forKey: Self.automaticKey) }
     }
+    @Published var onlineOnly: Bool {
+        didSet {
+            preferences.set(onlineOnly, forKey: Self.onlineOnlyKey)
+            if !onlineOnly { awaitingRelease = [] }
+        }
+    }
 
     private let queue: CaptureQueue
     private let preferences: UserDefaults
     private var checking = false
     private var checkAgain = false
+    private var awaitingRelease: [String] {
+        didSet { preferences.set(awaitingRelease, forKey: Self.releaseKey) }
+    }
 
     private static let targetKey = "driveTarget"
     private static let automaticKey = "autoUpload"
+    private static let onlineOnlyKey = "onlineOnly"
+    private static let releaseKey = "awaitingRelease"
 
     init() {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         queue = CaptureQueue(profile: support.appendingPathComponent("CaptureToDrive", isDirectory: true))
         preferences = .standard
         autoUpload = preferences.object(forKey: Self.automaticKey) as? Bool ?? true
+        onlineOnly = preferences.bool(forKey: Self.onlineOnlyKey)
+        awaitingRelease = preferences.stringArray(forKey: Self.releaseKey) ?? []
         target = preferences.data(forKey: Self.targetKey).flatMap {
             try? JSONDecoder().decode(DriveTarget.self, from: $0)
         }
@@ -133,6 +146,14 @@ final class CaptureModel: ObservableObject {
             pending = report.remaining
             if active == target { targetAvailable = report.available }
             describe(report)
+            if onlineOnly { awaitingRelease += report.submitted }
+            if let active, !awaitingRelease.isEmpty {
+                let names = awaitingRelease
+                let waiting = await Task.detached(priority: .utility) {
+                    LocalCopy.release(names, in: active.folder)
+                }.value
+                if onlineOnly { awaitingRelease = waiting + awaitingRelease.filter { !names.contains($0) } }
+            }
         } catch {
             status = Status(title: "暂时无法读取待上传截图", detail: "请在本机空间恢复后重试。", needsAttention: true)
         }
@@ -146,7 +167,7 @@ final class CaptureModel: ObservableObject {
             status = Status(title: "仍有截图待上传", detail: "暂时无法写入同步文件夹。请检查 Google Drive 后重试。", needsAttention: true)
         case nil where !result.submitted.isEmpty:
             let detail = result.submitted.count == 1 ? result.submitted[0] : "已提交 \(result.submitted.count) 张截图。"
-            status = Status(title: "已写入 Drive 同步文件夹", detail: detail)
+            status = Status(title: onlineOnly ? "已写入 Drive，上传后不在本机保留" : "已写入 Drive 同步文件夹", detail: detail)
         case nil where result.remaining > 0:
             let detail = target == nil ? "选择 Google Drive 同步文件夹后会自动继续。" : "同步文件夹恢复后会自动继续。"
             status = Status(title: "截图已保存在本机，等待上传", detail: detail, needsAttention: true)
