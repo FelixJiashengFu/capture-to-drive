@@ -12,16 +12,12 @@ struct MenuBarCaptureView: View {
     let quitCompletely: () -> Void
     @DropTargetState private var dropTargeted = false
 
-    private var canUpload: Bool {
-        model.preview != nil && !model.currentQueued && !model.readingImage
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
             preview
             HStack(spacing: 8) {
-                if canUpload {
+                if model.canUpload {
                     secondary(pasteButton)
                 } else {
                     prominent(pasteButton)
@@ -31,9 +27,9 @@ struct MenuBarCaptureView: View {
                 })
             }
             .disabled(model.readingImage)
-            if canUpload {
+            if model.canUpload {
                 prominent(Button(action: model.uploadCurrent) {
-                    Label("上传这张截图", systemImage: "arrow.up").frame(maxWidth: .infinity)
+                    Label(model.uploadTitle, systemImage: "arrow.up").frame(maxWidth: .infinity)
                 })
             }
             Divider()
@@ -104,13 +100,15 @@ struct MenuBarCaptureView: View {
             let shape = RoundedRectangle(cornerRadius: 14)
             shape.fill(dropTargeted ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.045))
             shape.strokeBorder(dropTargeted ? Color.accentColor : Color.secondary.opacity(0.45),
-                               style: StrokeStyle(lineWidth: 1, dash: model.preview == nil ? [4, 4] : []))
+                               style: StrokeStyle(lineWidth: 1, dash: model.preview == nil && model.selectedFiles.isEmpty ? [4, 4] : []))
             if let capture = model.preview {
                 Image(decorative: capture.preview, scale: 1)
                     .resizable()
                     .scaledToFit()
                     .padding(9)
                     .accessibilityLabel("当前截图预览，\(capture.preview.width) × \(capture.preview.height) 像素")
+            } else if !model.selectedFiles.isEmpty {
+                CaptureFilePreview(files: model.selectedFiles).padding(12)
             } else {
                 VStack(spacing: 6) {
                     Image(systemName: "arrow.down.to.line")
@@ -131,10 +129,10 @@ struct MenuBarCaptureView: View {
 
     private var pasteButton: some View {
         Button(action: model.paste) {
-            Label("粘贴截图", systemImage: "document.on.clipboard").frame(maxWidth: .infinity)
+            Label("粘贴截图或文件", systemImage: "document.on.clipboard").frame(maxWidth: .infinity)
         }
         .keyboardShortcut("v", modifiers: .command)
-        .help("粘贴截图（⌘V）")
+        .help("粘贴截图或文件（⌘V）")
     }
 
     private var status: some View {
@@ -152,7 +150,7 @@ struct MenuBarCaptureView: View {
             Spacer(minLength: 0)
             if model.pending > 0 {
                 Button("重试（\(model.pending)）") { Task { await model.refresh() } }
-                    .help("重试 \(model.pending) 张待上传截图")
+                    .help("重试 \(model.pending) 个待上传项目")
             } else if !model.firstCheck && model.target == nil {
                 Button("选择文件夹…", action: chooseFolder)
             }

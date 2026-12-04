@@ -41,7 +41,7 @@ struct CaptureView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text("截图归档").font(.system(size: 25, weight: .semibold))
-                Text("把剪贴板中的截图保存到 Google Drive").font(.subheadline).foregroundStyle(.secondary)
+                Text("把截图和文件归档到 Google Drive").font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer()
             Button(action: model.openWebDrive) {
@@ -53,7 +53,7 @@ struct CaptureView: View {
     private var previewPanel: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("截图预览").font(.headline)
+                Text("归档预览").font(.headline)
                 Spacer()
                 if let image = model.preview?.preview {
                     Text("PNG  ·  \(image.width) × \(image.height)")
@@ -72,6 +72,8 @@ struct CaptureView: View {
                         .scaledToFit()
                         .padding(12)
                         .accessibilityLabel("当前截图预览")
+                } else if !model.selectedFiles.isEmpty {
+                    CaptureFilePreview(files: model.selectedFiles).padding(16)
                 } else {
                     RoundedRectangle(cornerRadius: 6)
                         .strokeBorder(.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 5]))
@@ -83,8 +85,8 @@ struct CaptureView: View {
                             .frame(width: 54, height: 54)
                             .background(green.opacity(0.13), in: RoundedRectangle(cornerRadius: 9))
                             .accessibilityHidden(true)
-                        Text("粘贴一张截图").font(.title3.weight(.semibold))
-                        Text("按 ⌃⇧⌘4 截图，再回到这里粘贴。")
+                        Text("粘贴截图或文件").font(.title3.weight(.semibold))
+                        Text("截图或从 Finder 复制文件，再回到这里粘贴。")
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                     }
@@ -94,7 +96,7 @@ struct CaptureView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             HStack(spacing: 10) {
-                Button("粘贴截图", action: model.paste)
+                Button("粘贴截图或文件", action: model.paste)
                     .disabled(model.readingImage)
                     .buttonStyle(.borderedProminent)
                     .tint(green)
@@ -142,12 +144,12 @@ struct CaptureView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("上传方式").font(.headline)
             UploadModeControls(model: model)
-            Button("上传这张截图", action: model.uploadCurrent)
-                .disabled(model.preview == nil || model.currentQueued)
+            Button(model.uploadTitle, action: model.uploadCurrent)
+                .disabled(!model.canUpload)
             if model.pending > 0 {
                 Divider()
                 HStack {
-                    Text("\(model.pending) 张待上传").font(.callout).foregroundStyle(.secondary)
+                    Text("\(model.pending) 个待上传").font(.callout).foregroundStyle(.secondary)
                     Spacer()
                     Button("重试") { Task { await model.refresh() } }
                 }
@@ -175,6 +177,26 @@ struct CaptureView: View {
         }
         .padding(12)
         .background(panel, in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct CaptureFilePreview: View {
+    let files: [URL]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Label("\(files.count) 个文件", systemImage: "doc.on.doc")
+                .font(.subheadline.weight(.semibold))
+            ForEach(Array(files.prefix(3).enumerated()), id: \.offset) { item in
+                Text(item.element.lastPathComponent)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            if files.count > 3 { Text("另有 \(files.count - 3) 个文件") }
+        }
+        .font(.caption)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 }

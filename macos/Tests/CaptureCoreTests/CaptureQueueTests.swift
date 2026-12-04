@@ -65,6 +65,52 @@ final class CaptureQueueTests: XCTestCase {
         XCTAssertEqual(alreadyCopied.submitted, [name])
     }
 
+    func testCopiedFileSurvivesReopenWithItsNameAndBytes() async throws {
+        let root = try temporaryFolder()
+        let profile = root.appendingPathComponent("Profile")
+        let output = root.appendingPathComponent("Drive")
+        let target = DriveTarget(root: output, useArchiveSubfolder: false)
+        let source = root.appendingPathComponent("实验资料.zip")
+        let bytes = Data([0x50, 0x4B, 0x03, 0x04, 0x00])
+        try bytes.write(to: source)
+
+        let queue = CaptureQueue(profile: profile)
+        let queued = await queue.enqueue(files: [source, root])
+        XCTAssertEqual(queued.saved, [source.lastPathComponent])
+        XCTAssertEqual(queued.failed, [root])
+        let disconnected = try await queue.submit(to: target)
+        XCTAssertEqual(disconnected.remaining, 1)
+        try FileManager.default.removeItem(at: source)
+
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+        let reopened = CaptureQueue(profile: profile)
+        let submitted = try await reopened.submit(to: target)
+        XCTAssertEqual(submitted.submitted, [source.lastPathComponent])
+        XCTAssertEqual(submitted.remaining, 0)
+        XCTAssertEqual(try Data(contentsOf: output.appendingPathComponent(source.lastPathComponent)), bytes)
+    }
+
+    func testCopiedFileWithADifferentSameNameIsArchivedSeparately() async throws {
+        let root = try temporaryFolder()
+        let output = root.appendingPathComponent("Drive")
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+        let source = root.appendingPathComponent("notes.txt")
+        let existing = output.appendingPathComponent(source.lastPathComponent)
+        try Data([1]).write(to: existing)
+        try Data([2]).write(to: source)
+        let queue = CaptureQueue(profile: root.appendingPathComponent("Profile"))
+        let queued = await queue.enqueue(files: [source])
+        XCTAssertTrue(queued.failed.isEmpty)
+
+        let submitted = try await queue.submit(to: DriveTarget(root: output, useArchiveSubfolder: false))
+        let name = try XCTUnwrap(submitted.submitted.first)
+        XCTAssertNotEqual(name, source.lastPathComponent)
+        XCTAssertTrue(name.hasSuffix(".txt"))
+        XCTAssertEqual(try Data(contentsOf: existing), Data([1]))
+        XCTAssertEqual(try Data(contentsOf: output.appendingPathComponent(name)), Data([2]))
+        XCTAssertEqual(submitted.remaining, 0)
+    }
+
     func testDiscoveryFindsFileProviderAndLegacyMounts() throws {
         let root = try temporaryFolder()
         let cloud = root.appendingPathComponent("CloudStorage")
