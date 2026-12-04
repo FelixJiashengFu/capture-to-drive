@@ -1,4 +1,4 @@
-name: Build macOS app
+name: Build desktop apps
 
 on:
   workflow_dispatch:
@@ -41,5 +41,41 @@ jobs:
         with:
           name: CaptureToDrive-macOS-universal
           path: dist/CaptureToDrive-macOS-universal.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Test Windows clipboard, queue and tray
+        run: dotnet run --project windows/CaptureToDrive.SmokeTests -c Release
+
+      - name: Publish standalone Windows x64 app
+        run: dotnet publish windows/CaptureToDrive/CaptureToDrive.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o dist/windows
+
+      - name: Smoke-test Windows package startup
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath (Resolve-Path dist/windows/CaptureToDrive.exe) -PassThru
+          try {
+            Start-Sleep -Seconds 3
+            if ($process.HasExited) { throw "CaptureToDrive exited during startup with code $($process.ExitCode)." }
+          } finally {
+            if (!$process.HasExited) { Stop-Process -Id $process.Id }
+          }
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: CaptureToDrive-Windows-x64
+          path: dist/windows/CaptureToDrive.exe
           if-no-files-found: error
           retention-days: 14

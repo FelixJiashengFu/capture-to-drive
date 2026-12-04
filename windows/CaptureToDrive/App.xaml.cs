@@ -14,7 +14,7 @@ public partial class App : Application
         _instance = new Mutex(false, @"Local\CaptureToDrive.Desktop", out bool isFirstInstance);
         if (!isFirstInstance)
         {
-            MessageBox.Show("截图归档已经打开。请从任务栏切回现有窗口。", "截图归档");
+            MessageBox.Show("截图归档已经打开。请从任务栏或右下角的系统托盘打开现有窗口。", "截图归档");
             Shutdown();
             return;
         }
