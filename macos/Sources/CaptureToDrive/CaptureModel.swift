@@ -11,15 +11,21 @@ final class CaptureModel: ObservableObject {
         var needsAttention = false
     }
 
-    @Published private(set) var preview: CaptureImage?
+    private struct Selection {
+        enum Content { case image(CaptureImage), files([URL]) }
+        let id = UUID()
+        let content: Content
+    }
+
+    @Published private var selection: Selection?
     @Published private(set) var readingImage = false
-    @Published private(set) var currentQueued = false
+    @Published private var currentQueued = false
     @Published private(set) var target: DriveTarget?
     @Published private(set) var targetAvailable = false
     @Published private(set) var multipleTargets = false
     @Published private(set) var firstCheck = true
     @Published private(set) var pending = 0
-    @Published private(set) var status = Status(title: "等待截图")
+    @Published private(set) var status = Status(title: "等待导入")
     @Published var autoUpload: Bool {
         didSet { preferences.set(autoUpload, forKey: Self.automaticKey) }
     }
@@ -62,13 +68,33 @@ final class CaptureModel: ObservableObject {
         return "打开 Google Drive 桌面版，或选择已有的同步文件夹。"
     }
 
+    var preview: CaptureImage? {
+        if case let .image(image)? = selection?.content { return image }
+        return nil
+    }
+
+    var selectedFiles: [URL] {
+        if case let .files(files)? = selection?.content { return files }
+        return []
+    }
+
+    var canUpload: Bool { selection != nil && !currentQueued && !readingImage }
+
+    var uploadTitle: String { selectedFiles.isEmpty ? "上传这张截图" : "上传文件" }
+
     func paste() {
         guard !readingImage else { return }
-        guard let capture = CaptureImage.read() else {
-            status = Status(title: "剪贴板里没有图片", detail: "按 ⌃⇧⌘4 截图后，再回来按 ⌘V。", needsAttention: true)
+        let board = NSPasteboard.general
+        let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        if !urls.isEmpty {
+            setSelection(.files(urls))
             return
         }
-        setPreview(capture)
+        guard let capture = CaptureImage.read(from: board) else {
+            status = Status(title: "剪贴板里没有截图或文件", detail: "先截图，或从 Finder 复制文件，再按 ⌘V。", needsAttention: true)
+            return
+        }
+        setSelection(.image(capture))
     }
 
     func chooseImage() {
@@ -93,45 +119,65 @@ final class CaptureModel: ObservableObject {
         readingImage = true
         status = Status(title: "正在读取图片")
         Task {
-            defer { readingImage = false }
             do {
                 let capture = try await Task.detached(priority: .userInitiated) { try CaptureImage.read(file: url) }.value
-                setPreview(capture)
+                readingImage = false
+                setSelection(.image(capture))
             } catch {
+                readingImage = false
                 status = Status(title: "无法读取图片", detail: "请试试 PNG、JPEG 或 HEIC 图片。", needsAttention: true)
             }
         }
         return true
     }
 
-    private func setPreview(_ capture: CaptureImage) {
-        preview = capture
+    private func setSelection(_ content: Selection.Content) {
+        selection = Selection(content: content)
         currentQueued = false
         if autoUpload {
             uploadCurrent()
         } else {
-            status = Status(title: "截图已就绪", detail: "点击“上传这张截图”开始保存。")
+            status = Status(title: "已就绪", detail: "点击“\(uploadTitle)”开始保存。")
         }
     }
 
     func uploadCurrent() {
-        guard let capture = preview, !currentQueued else { return }
+        guard let selection, canUpload else { return }
         currentQueued = true
-        status = Status(title: "正在保存截图")
-        let payload = capture.payload
+        status = Status(title: selectedFiles.isEmpty ? "正在保存截图" : "正在保存文件")
         Task {
-            do {
-                let png = try await Task.detached(priority: .userInitiated) { try payload.encodedPNG() }.value
-                let name = try await queue.enqueue(png)
-                if preview?.id == capture.id {
-                    status = Status(title: "截图已保存在本机", detail: name)
-                }
-                await refresh()
-            } catch {
-                if preview?.id == capture.id { currentQueued = false }
-                status = Status(title: "暂时无法保存截图", detail: "请确认本机有足够空间，然后重试。", needsAttention: true)
+            switch selection.content {
+            case let .image(capture): await saveImage(capture.payload, for: selection.id)
+            case let .files(urls): await saveFiles(urls, for: selection.id)
             }
         }
+    }
+
+    private func saveImage(_ payload: CaptureImage.Payload, for id: UUID) async {
+        do {
+            let png = try await Task.detached(priority: .userInitiated) { try payload.encodedPNG() }.value
+            let name = try await queue.enqueue(png)
+            if selection?.id == id { status = Status(title: "截图已保存在本机", detail: name) }
+            await refresh()
+        } catch {
+            guard selection?.id == id else { return }
+            currentQueued = false
+            status = Status(title: "暂时无法保存截图", detail: "请确认本机有足够空间，然后重试。", needsAttention: true)
+        }
+    }
+
+    private func saveFiles(_ urls: [URL], for id: UUID) async {
+        let report = await queue.enqueue(files: urls)
+        if selection?.id == id, !report.saved.isEmpty {
+            status = Status(title: "文件已保存在本机", detail: report.saved.count == 1 ? report.saved[0] : "共 \(report.saved.count) 个文件。")
+        }
+        if !report.saved.isEmpty { await refresh() }
+        guard selection?.id == id, !report.failed.isEmpty else { return }
+        selection = Selection(content: .files(report.failed))
+        currentQueued = false
+        let hint = "请确认复制的是可读文件，并检查本机剩余空间。"
+        let detail = report.saved.isEmpty ? hint : "已保存 \(report.saved.count) 个。" + hint
+        status = Status(title: "\(report.failed.count) 个文件未能保存", detail: detail, needsAttention: true)
     }
 
     func chooseFolder() {
@@ -194,22 +240,22 @@ final class CaptureModel: ObservableObject {
                 if onlineOnly { awaitingRelease = waiting + awaitingRelease.filter { !names.contains($0) } }
             }
         } catch {
-            status = Status(title: "暂时无法读取待上传截图", detail: "请在本机空间恢复后重试。", needsAttention: true)
+            status = Status(title: "暂时无法读取待上传队列", detail: "请在本机空间恢复后重试。", needsAttention: true)
         }
     }
 
     private func describe(_ result: SyncResult) {
         switch result.problem {
         case .nameConflict:
-            status = Status(title: "仍有截图待上传", detail: "同步文件夹里有内容不同的同名文件。请选择其他同步文件夹后重试。", needsAttention: true)
+            status = Status(title: "仍有项目待上传", detail: "同步文件夹里有内容不同的同名文件。请选择其他同步文件夹后重试。", needsAttention: true)
         case .writeFailed:
-            status = Status(title: "仍有截图待上传", detail: "暂时无法写入同步文件夹。请检查 Google Drive 后重试。", needsAttention: true)
+            status = Status(title: "仍有项目待上传", detail: "暂时无法写入同步文件夹。请检查 Google Drive 后重试。", needsAttention: true)
         case nil where !result.submitted.isEmpty:
-            let detail = result.submitted.count == 1 ? result.submitted[0] : "已提交 \(result.submitted.count) 张截图。"
+            let detail = result.submitted.count == 1 ? result.submitted[0] : "已提交 \(result.submitted.count) 个项目。"
             status = Status(title: onlineOnly ? "已写入 Drive，上传后不在本机保留" : "已写入 Drive 同步文件夹", detail: detail)
         case nil where result.remaining > 0:
             let detail = target == nil ? "选择 Google Drive 同步文件夹后会自动继续。" : "同步文件夹恢复后会自动继续。"
-            status = Status(title: "截图已保存在本机，等待上传", detail: detail, needsAttention: true)
+            status = Status(title: "已保存在本机，等待上传", detail: detail, needsAttention: true)
         case nil:
             break
         }

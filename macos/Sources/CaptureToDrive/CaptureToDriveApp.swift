@@ -14,7 +14,7 @@ struct CaptureToDriveApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .pasteboard) {
-                Button("粘贴截图", action: delegate.model.paste)
+                Button("粘贴截图或文件", action: delegate.model.paste)
                     .keyboardShortcut("v", modifiers: .command)
             }
         }

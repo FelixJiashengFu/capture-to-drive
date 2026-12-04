@@ -5,15 +5,21 @@ using System.Windows.Media.Imaging;
 
 namespace CaptureToDrive;
 
+internal sealed record ClipboardEntry(BitmapSource? Image, IReadOnlyList<string> Files);
+
 internal static class ClipboardCapture
 {
-    public static async Task<BitmapSource?> ReadImageAsync()
+    public static async Task<ClipboardEntry?> ReadAsync()
     {
         for (int attempt = 0; ; attempt++)
         {
             try
             {
-                return ReadImage(Clipboard.GetDataObject());
+                IDataObject? data = Clipboard.GetDataObject();
+                if (data?.GetData(DataFormats.FileDrop, autoConvert: false) is string[] { Length: > 0 } files)
+                    return new ClipboardEntry(null, files);
+                BitmapSource? image = ReadImage(data);
+                return image is null ? null : new ClipboardEntry(image, []);
             }
             catch (ExternalException) when (attempt < 3)
             {

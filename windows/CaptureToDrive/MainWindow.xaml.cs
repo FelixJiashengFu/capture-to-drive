@@ -6,7 +6,6 @@ using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
@@ -18,16 +17,19 @@ public partial class MainWindow : Window
     private readonly Func<IReadOnlyList<DriveTarget>> _discover;
     private readonly SemaphoreSlim _operations = new(1, 1);
     private readonly DispatcherTimer _refreshTimer = new() { Interval = TimeSpan.FromSeconds(12) };
+    private readonly TrayIcon _trayIcon;
     private CaptureSettings _settings;
     private Preview? _capture;
     private bool _requiresFolderChoice;
     private bool _targetAvailable;
     private bool _multipleTargets;
     private int _remaining;
+    private bool _exitRequested;
+    private WindowState _restoredState = WindowState.Normal;
 
-    private sealed class Preview(BitmapSource image)
+    private sealed class Preview(ClipboardEntry entry)
     {
-        public BitmapSource Image { get; } = image;
+        public ClipboardEntry Entry { get; } = entry;
         public bool Submitted { get; set; }
     }
 
@@ -36,6 +38,7 @@ public partial class MainWindow : Window
         _store = store;
         _discover = discover ?? DriveDesktop.Discover;
         InitializeComponent();
+        _trayIcon = new TrayIcon(RestoreFromTray, ExitFromTray);
 
         try
         {
@@ -45,7 +48,7 @@ public partial class MainWindow : Window
         {
             _settings = new CaptureSettings(AutoUpload: false);
             _requiresFolderChoice = true;
-            SetStatus("请选择同步文件夹以恢复设置", "本机待上传的截图仍然保留。", attention: true);
+            SetStatus("请选择同步文件夹以恢复设置", "本机待上传的文件仍然保留。", attention: true);
         }
 
         AutomaticToggle.IsChecked = _settings.AutoUpload;
@@ -60,7 +63,56 @@ public partial class MainWindow : Window
             if (_operations.CurrentCount > 0)
                 await RunAsync(RefreshDriveAsync);
         };
-        Closed += (_, _) => _refreshTimer.Stop();
+    }
+
+    protected override void OnStateChanged(EventArgs e)
+    {
+        base.OnStateChanged(e);
+        if (WindowState == WindowState.Minimized)
+            HideToTray();
+        else
+            _restoredState = WindowState;
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        if (_exitRequested)
+            return;
+
+        e.Cancel = true;
+        // WPF cannot hide a window until its Closing event has finished.
+        Dispatcher.BeginInvoke(HideToTray);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _exitRequested = true;
+        _refreshTimer.Stop();
+        _trayIcon.Dispose();
+        base.OnClosed(e);
+    }
+
+    private void HideToTray()
+    {
+        if (_exitRequested)
+            return;
+        Hide();
+        ShowInTaskbar = false;
+    }
+
+    internal void RestoreFromTray()
+    {
+        ShowInTaskbar = true;
+        WindowState = _restoredState;
+        Show();
+        Activate();
+    }
+
+    internal void ExitFromTray()
+    {
+        _exitRequested = true;
+        Close();
     }
 
     private async void Window_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -103,10 +155,10 @@ public partial class MainWindow : Window
 
     private async Task PasteAsync()
     {
-        BitmapSource? image;
+        ClipboardEntry? entry;
         try
         {
-            image = await ClipboardCapture.ReadImageAsync();
+            entry = await ClipboardCapture.ReadAsync();
         }
         catch (ExternalException)
         {
@@ -114,26 +166,34 @@ public partial class MainWindow : Window
             return;
         }
 
-        await AcceptPastedImageAsync(image);
-    }
-
-    private async Task AcceptPastedImageAsync(BitmapSource? image)
-    {
-        if (image is null)
+        if (entry is null)
         {
-            SetStatus("剪贴板里没有图片", "用 Win + Shift + S 截图后，再按 Ctrl + V。", attention: true);
+            SetStatus("剪贴板里没有截图或文件", "先截图，或从资源管理器复制文件，再按 Ctrl + V。", attention: true);
             return;
         }
 
-        _capture = new Preview(image);
-        PreviewImage.Source = image;
-        PreviewImage.Visibility = Visibility.Visible;
-        EmptyPreview.Visibility = Visibility.Collapsed;
-        ImageSizeText.Text = $"PNG  ·  {image.PixelWidth} × {image.PixelHeight}";
+        SetPreview(entry);
         if (_settings.AutoUpload)
             await QueueCaptureAsync();
         else
-            SetStatus("截图已就绪", "点击“上传这张截图”开始保存。");
+            SetStatus("已就绪", $"点击“{UploadButton.Content}”开始保存。");
+    }
+
+    private void SetPreview(ClipboardEntry entry)
+    {
+        _capture = new Preview(entry);
+        PreviewImage.Source = entry.Image;
+        bool isImage = entry.Image is not null;
+        PreviewImage.Visibility = isImage ? Visibility.Visible : Visibility.Collapsed;
+        FilePreview.Visibility = isImage ? Visibility.Collapsed : Visibility.Visible;
+        EmptyPreview.Visibility = Visibility.Collapsed;
+        ImageSizeText.Text = entry.Image is { } image
+            ? $"PNG  ·  {image.PixelWidth} × {image.PixelHeight}"
+            : $"{entry.Files.Count} 个文件";
+        FileNames.Text = string.Join(Environment.NewLine, entry.Files.Take(5).Select(Path.GetFileName));
+        if (entry.Files.Count > 5)
+            FileNames.Text += $"{Environment.NewLine}另有 {entry.Files.Count - 5} 个文件";
+        UploadButton.Content = isImage ? "上传这张截图" : "上传文件";
     }
 
     private async Task QueueCaptureAsync()
@@ -143,11 +203,13 @@ public partial class MainWindow : Window
 
         capture.Submitted = true;
         UpdateControls();
-        SetStatus("正在保存截图");
-        string queuedName;
+        SetStatus(capture.Entry.Image is null ? "正在保存文件" : "正在保存截图");
+        EnqueueResult report;
         try
         {
-            queuedName = await Task.Run(() => _store.Enqueue(capture.Image));
+            report = await Task.Run(() => capture.Entry.Image is { } image
+                ? new EnqueueResult([_store.Enqueue(image)], [])
+                : _store.EnqueueFiles(capture.Entry.Files));
         }
         catch
         {
@@ -155,10 +217,20 @@ public partial class MainWindow : Window
             throw;
         }
 
-        if (capture == _capture)
-            SetStatus("截图已保存在本机", queuedName);
+        if (report.Saved.Count > 0)
+        {
+            if (capture == _capture)
+                SetStatus("已保存在本机", report.Saved.Count == 1 ? report.Saved[0] : $"共 {report.Saved.Count} 个文件。");
+            await RunAsync(RefreshDriveAsync);
+        }
 
-        await RunAsync(RefreshDriveAsync);
+        if (capture == _capture && report.Failed.Count > 0)
+        {
+            SetPreview(new ClipboardEntry(null, report.Failed));
+            const string hint = "请确认复制的是可读文件，并检查本机剩余空间。";
+            string detail = report.Saved.Count == 0 ? hint : $"已保存 {report.Saved.Count} 个。{hint}";
+            SetStatus($"{report.Failed.Count} 个文件未能保存", detail, attention: true);
+        }
     }
 
     private async Task RefreshDriveAsync()
@@ -178,13 +250,13 @@ public partial class MainWindow : Window
 
         if (sync.Error is not null)
         {
-            SetStatus("仍有截图待上传", sync.Error, attention: true);
+            SetStatus("仍有项目待上传", sync.Error, attention: true);
         }
         else if (sync.Submitted.Count > 0)
         {
             string caption = sync.Submitted.Count == 1
                 ? sync.Submitted[0]
-                : $"已提交 {sync.Submitted.Count} 张截图。可在 Drive 桌面版查看同步进度。";
+                : $"已提交 {sync.Submitted.Count} 个项目。可在 Drive 桌面版查看同步进度。";
             SetStatus("已写入 Drive 同步文件夹", caption);
         }
         else if (sync.Remaining > 0)
@@ -192,7 +264,7 @@ public partial class MainWindow : Window
             string detail = target is null
                 ? "选择 Google Drive 同步文件夹后会自动继续。"
                 : "同步文件夹恢复后会自动继续。";
-            SetStatus("截图已保存在本机，等待上传", detail, attention: true);
+            SetStatus("已保存在本机，等待上传", detail, attention: true);
         }
     }
 
@@ -235,7 +307,7 @@ public partial class MainWindow : Window
         AutomaticToggle.IsChecked = _settings.AutoUpload;
         AutomaticToggle.IsEnabled = !_requiresFolderChoice;
         UploadButton.IsEnabled = _capture is { Submitted: false };
-        PendingText.Text = $"{_remaining} 张待上传";
+        PendingText.Text = $"{_remaining} 个待上传";
         PendingPanel.Visibility = _remaining > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         ConnectionBadge.Background = BrushFor(_targetAvailable ? "SoftAccent" : "SoftAttention");

@@ -4,14 +4,14 @@
 
 # 截图归档 · Capture to Drive
 
-**截图，粘贴，归档到 Google Drive**
+**把截图和文件粘贴归档到 Google Drive**
 
-原始分辨率 PNG · 断线自动重试 · macOS 菜单栏归档 · 工具内无需登录
+原格式文件 · 断线自动重试 · macOS 菜单栏 · Windows 系统托盘
 
 **简体中文** · [English](README.en.md)
 
 [![Release](https://img.shields.io/github/v/release/FelixJiashengFu/capture-to-drive?color=214c3b&label=release)](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest)
-[![Build macOS app](https://github.com/FelixJiashengFu/capture-to-drive/actions/workflows/build-macos.yml/badge.svg)](https://github.com/FelixJiashengFu/capture-to-drive/actions/workflows/build-macos.yml)
+[![Build desktop apps](https://github.com/FelixJiashengFu/capture-to-drive/actions/workflows/build-macos.yml/badge.svg)](https://github.com/FelixJiashengFu/capture-to-drive/actions/workflows/build-macos.yml)
 ![Platforms](https://img.shields.io/badge/platform-macOS%2013%2B%20%7C%20Windows%20x64-214c3b)
 ![Swift](https://img.shields.io/badge/Swift-SwiftUI%20%2B%20AppKit-214c3b)
 ![.NET](https://img.shields.io/badge/.NET-10%20%C2%B7%20WPF-214c3b)
@@ -19,7 +19,7 @@
 
 [下载](#下载) · [快速开始](#快速开始) · [功能特性](#功能特性) · [工作原理](#工作原理) · [常见问题](#常见问题) · [从源码构建](#从源码构建)
 
-<img src="docs/assets/app-preview.svg" width="880" alt="截图归档 macOS 界面示意：左侧是主窗口，右侧是从系统菜单栏展开的上传面板，两处的液态玻璃开关均右对齐">
+<img src="docs/assets/app-preview.svg" width="880" alt="macOS 主窗口预览截图，菜单栏液态玻璃面板展示粘贴的文件">
 
 <sub>macOS 界面示意。点击菜单栏的取景框图标打开上传面板，面板与主窗口共用上传设置。</sub>
 
@@ -29,13 +29,7 @@
 
 ## 这是什么
 
-「截图归档」是一个很小的桌面工具：在里面粘贴截图，它就以原始分辨率的 PNG 保存到 Google Drive。文件通过电脑上已登录的 **Google Drive 桌面版**同步，所以工具本身不需要你的 Google 账号，也不联网。
-
-它只做一件事，但把这件事做稳：
-
-- **原图入库**：一律保存为无损 PNG，像素与分辨率和剪贴板里的截图一致，不缩放、不做有损压缩。
-- **断线不丢图**：每张截图先落到本机的待上传目录，再交给 Drive 同步文件夹。同步目录暂时不可用时截图留在本机，恢复后自动重试。
-- **绝不覆盖**：文件名带时间戳和随机后缀；万一撞名且内容不同，工具会停下来提示你，而不是悄悄替换。
+「截图归档」把剪贴板里的截图和文件交给电脑上已登录的 **Google Drive 桌面版**同步。在 Finder 或文件资源管理器里复制的文件保留原格式和内容，直接粘贴的截图以原始分辨率保存为无损 PNG。应用内无需另行登录。
 
 ---
 
@@ -43,10 +37,10 @@
 
 到 **[Releases 页面](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest)** 下载成品，两个版本都免安装：
 
-| 系统 | 下载 | 大小 | 怎么打开 |
+| 系统 | 下载 | 包说明 | 怎么打开 |
 | --- | --- | --- | --- |
 | macOS 13 及以上，Apple Silicon 和 Intel | [`CaptureToDrive-macOS-universal.zip`](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest/download/CaptureToDrive-macOS-universal.zip) | 约 0.5 MB | 解压后打开 `CaptureToDrive.app` |
-| Windows x64 | [`CaptureToDrive.exe`](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest/download/CaptureToDrive.exe) | 约 62 MB（内含运行时） | 双击运行 |
+| Windows x64 | [`CaptureToDrive.exe`](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest/download/CaptureToDrive.exe) | 内含运行时 | 双击运行 |
 
 > **首次打开的系统提示**
 > Mac 包采用 ad hoc 签名，尚未做 Apple 公证，第一次打开时 macOS 会拦一下。到「系统设置 → 隐私与安全性」里点「仍要打开」即可，详见 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)。Windows 如果弹出 SmartScreen 提示，点「更多信息 → 仍要运行」。
@@ -55,20 +49,22 @@
 
 ## 快速开始
 
-**① 启动 Google Drive 桌面版并登录** → **② 打开「截图归档」** → **③ 截图，回到工具里粘贴**。
+启动 Google Drive 桌面版并登录，再打开「截图归档」。截一张图，或在 Finder、文件资源管理器里选中一个或多个文件并复制。回到应用，按下面的快捷键或点击「粘贴截图或文件」。
 
 | 系统 | 截图到剪贴板 | 粘贴 |
 | --- | --- | --- |
 | macOS 13 及以上，Apple Silicon 和 Intel | `Control + Shift + Command + 4` | `Command + V` |
 | Windows x64 | `Win + Shift + S` | `Ctrl + V` |
 
-先启动 Google Drive 桌面版并登录，再打开「截图归档」。工具会自动查找「我的云端硬盘」，并把截图交给其中的「截图归档」文件夹同步。使用多个账号或镜像同步目录时，可以在应用里选择目标文件夹。
+工具会自动查找「我的云端硬盘」，并把截图和文件交给其中的「截图归档」文件夹同步。使用多个账号或镜像同步目录时，可以在应用里选择目标文件夹。
 
-macOS 上也可以点菜单栏的取景框图标，直接粘贴截图、选择图片或从 Finder 拖入一张图片。主窗口与面板共用「导入后自动上传」和「不在本机保留」设置，两个开关均右对齐。macOS 26 起支持 Liquid Glass。
+macOS 上也可以点菜单栏的取景框图标，直接粘贴截图或文件、选择图片或从 Finder 拖入一张图片。主窗口与面板共用「导入后自动上传」和「不在本机保留」设置，两个开关均右对齐。macOS 26 起支持 Liquid Glass。
 
 按 `⌘Q` 或从 Dock 选择「退出」后，主窗口与 Dock 图标会收起，菜单栏面板和同步队列继续运行。通过面板的「打开主窗口」可以恢复窗口，要停止菜单栏和队列则选择「完全退出截图归档」。
 
-「导入后自动上传」（Windows 上为「粘贴后自动上传」）默认开启。关闭后，可以先预览，再点「上传这张截图」。同步目录暂时不可用时，已经提交的截图会保存在本机，恢复后自动重试。文件的云端同步状态可在 Google Drive 桌面版或网页查看。
+Windows 上点击最小化或关闭按钮，窗口会收进右下角系统托盘，已提交的文件继续处理。双击托盘图标恢复窗口，右键选择「退出截图归档」结束应用。图标也可能在任务栏的「^」里。
+
+「导入后自动上传」（Windows 上为「粘贴后自动上传」）默认开启。关闭后，可以先确认文件名或截图预览，再点「上传文件」或「上传这张截图」。同步目录暂时不可用时，已提交的项目留在本机，恢复后自动重试。文件的云端同步状态可在 Google Drive 桌面版或网页查看。
 
 [下载页](https://github.com/FelixJiashengFu/capture-to-drive/releases) · [Apple 截图快捷键](https://support.apple.com/zh-cn/guide/mac-help/mh26782/mac) · [Google Drive 桌面版](https://support.google.com/drive/answer/10838124?hl=zh-Hans)
 
@@ -78,17 +74,17 @@ macOS 上也可以点菜单栏的取景框图标，直接粘贴截图、选择�
 
 | | 功能 | 说明 |
 | --- | --- | --- |
-| 📋 | **粘贴即归档** | 按一下粘贴键，截图就进入 Drive 同步文件夹。也可以点界面上的「粘贴截图」按钮。 |
-| ⬆️ | **macOS 菜单栏上传** | 点击图标后，可粘贴、选图或拖入一张图片，也能直接切换上传方式。 |
-| 🖼️ | **原尺寸预览** | 粘贴后立刻显示预览，并标出 `PNG · 宽 × 高`，上传前能确认截对了没有。 |
+| 📋 | **粘贴即归档** | 支持剪贴板截图和从文件管理器复制的单个或多个文件。 |
+| ⬆️ | **macOS 菜单栏上传** | 点击图标后，可粘贴截图或文件、选择图片或拖入一张图片。 |
+| 🖼️ | **上传前预览** | 截图显示缩略图和像素尺寸，文件显示原文件名。 |
 | 🔎 | **自动找到 Drive** | 自动识别 Google Drive 桌面版的「我的云端硬盘」，支持简体中文、繁体中文、英文、日文、韩文的目录名。 |
 | 📁 | **目标文件夹可选** | 多个账号、镜像同步目录，或者想存到别的位置，都可以手动选择同步文件夹。 |
-| ⏯️ | **两种上传方式** | 默认自动上传，也可以先预览，再点击「上传这张截图」。 |
-| 🔁 | **本机队列与自动重试** | 同步目录不可用时截图留在本机，应用打开期间每 12 秒重试一次，重新启动后也会继续。 |
-| 🛡️ | **不覆盖已有文件** | 先写临时文件再改名发布；遇到内容不同的同名文件就停下并提示。 |
+| ⏯️ | **两种上传方式** | 默认自动上传，也可以先预览再手动提交。 |
+| 🔁 | **本机队列与自动重试** | 同步目录不可用时，已提交的项目留在本机，应用运行期间每 12 秒重试一次，重新启动后也会继续。 |
+| 🛡️ | **保留已有文件** | 粘贴的文件遇到内容不同的同名文件时，自动加后缀另存。 |
 | 🚦 | **状态一目了然** | 底部状态栏显示当前进度，需要你处理时变色提醒；右侧面板显示 Drive「可用 / 待连接」和待上传数量。 |
 | 🔗 | **快捷入口** | 一键打开同步文件夹、Drive 网页版或 Google Drive 桌面版。 |
-| 🪟 | **单实例运行** | 重复打开时不会启动第二个窗口。 |
+| 🪟 | **Windows 系统托盘** | 最小化或关闭窗口后，队列继续运行。 |
 
 ---
 
@@ -97,7 +93,8 @@ macOS 上也可以点菜单栏的取景框图标，直接粘贴截图、选择�
 ```mermaid
 flowchart LR
     A["<b>系统截图</b><br/>⌃⇧⌘4 / Win+Shift+S"] --> B["<b>剪贴板</b>"]
-    B -->|"⌘V / Ctrl+V"| C["<b>截图归档</b><br/>读取图片 · 预览<br/>编码为 PNG"]
+    H["<b>Finder 或文件资源管理器</b><br/>复制一个或多个文件"] --> B
+    B -->|"⌘V / Ctrl+V"| C["<b>截图归档</b><br/>预览后提交<br/>截图转为 PNG · 文件保留原格式"]
     M["<b>macOS 菜单栏</b><br/>选择或拖入图片"] --> C
     C --> D["<b>本机待上传目录</b><br/>Pending<br/>同步目录不可用时留在这里<br/>每 12 秒重试"]
     D -->|"同步目录可用"| E["<b>Drive 同步文件夹</b><br/>我的云端硬盘 / 截图归档"]
@@ -110,12 +107,10 @@ flowchart LR
 <details>
 <summary><b>可靠性细节</b></summary>
 
-- **文件名**：`Screenshot-yyyy-MM-dd_HHmmss-<12 位随机十六进制>.png`，例如 `Screenshot-2026-12-03_101530-3f9a1c0b7d2e.png`。按时间自然排序，随机后缀避免撞名。
-- **原子写入**：先在目标目录写 `.CaptureToDrive-<随机>.tmp`，写完整后再改名为正式文件。Drive 桌面版不会同步到写了一半的图片。
-- **先落盘再提交**：每张截图先写进本机待上传目录，成功复制到同步文件夹后才从队列删除。中途断电或同步盘掉线，截图仍在本机。
-- **同名处理**：目标位置已有同名文件时比较内容。内容相同视为已经提交过，直接清出队列；内容不同则停止并提示更换同步文件夹，不覆盖。
-- **重试时机**：应用打开期间每 12 秒检查一次，也可以点「重试」立即检查；下次启动时队列里的截图会继续提交。
-- **按时间顺序提交**：队列按文件名排序依次处理。
+- 截图按 `Screenshot-yyyy-MM-dd_HHmmss-<12 位随机十六进制>.png` 命名。从文件管理器复制的文件沿用原文件名和扩展名。
+- 应用先在目标目录写临时文件，写完整后改为正式名称，再清除本地队列中的副本。
+- 已有同名且内容相同的文件会视为已提交。粘贴的普通文件内容不同时会加后缀另存，自动命名的截图发生冲突时会保留在队列并提示。
+- 应用运行期间每 12 秒重试，也可以点「重试」立即检查。队列在重启后继续。
 
 </details>
 
@@ -147,9 +142,9 @@ flowchart LR
 </details>
 
 <details>
-<summary><b>显示「待连接」或「截图已保存在本机，等待上传」怎么办？</b></summary>
+<summary><b>显示「待连接」或「已保存在本机，等待上传」怎么办？</b></summary>
 
-说明暂时找不到可用的 Drive 同步文件夹。点「打开 Drive 桌面版」确认它已启动并登录，或点「选择同步文件夹」手动指定。恢复后工具会自动把队列里的截图交出去，不需要重新粘贴。
+点「打开 Drive 桌面版」确认它已启动并登录，或点「选择同步文件夹」手动指定。目标可用后，工具会自动提交待上传队列。
 
 </details>
 
@@ -161,9 +156,9 @@ flowchart LR
 </details>
 
 <details>
-<summary><b>提示「剪贴板里没有图片」？</b></summary>
+<summary><b>提示「剪贴板里没有截图或文件」？</b></summary>
 
-剪贴板里当前不是图片。重新用截图快捷键截一次（注意 macOS 要用带 `Control` 的组合键，才会截到剪贴板而不是存成桌面文件），再回到工具里粘贴。
+在 Finder 或文件资源管理器中选中文件，用「复制」后再粘贴。想粘贴截图时，用上方表格中的截图快捷键把截图放进剪贴板。
 
 </details>
 
@@ -223,7 +218,8 @@ capture-to-drive/
 │   ├── Resources/                  Info.plist 与应用图标
 │   └── scripts/build-app.sh        通用二进制构建、签名、打包
 ├── windows/CaptureToDrive/         WPF 应用（.NET 10，x64 单文件发布）
-├── .github/workflows/              macOS 构建、测试与启动检查
+├── windows/CaptureToDrive.SmokeTests/  Windows 剪贴板、队列与托盘测试
+├── .github/workflows/              两端构建、测试与启动检查
 ├── docs/assets/                    介绍页用图
 └── CHANGELOG.md                    更新记录
 ```
@@ -234,12 +230,11 @@ macOS 使用 Swift、SwiftUI 和 AppKit，Windows 使用 C# 和 WPF。两版均�
 
 | 项目 | 状态 |
 | --- | --- |
-| macOS 原生构建（GitHub Actions，`macos-15`） | 已通过 |
-| macOS 单元测试 3 项：队列在重开后保留并在 Drive 恢复时提交、重试不覆盖内容不同的同名文件、同时识别新旧两种 Drive 挂载方式 | 已通过 |
-| macOS 应用启动检查 | 已通过 |
-| Apple 公证 | 尚未做，目前为 ad hoc 签名 |
-| Windows 自动化测试 | 仓库内暂无，靠手动验证 |
+| macOS 26 | 队列和目录发现单元测试、通用包构建、应用启动 |
+| Windows Server 2025 x64 | 文件粘贴、离线队列、托盘恢复、单文件包启动 |
+
+[GitHub Actions 验证记录](https://github.com/FelixJiashengFu/capture-to-drive/actions/workflows/build-macos.yml)
 
 ## 更新记录
 
-当前版本 **v1.1.0**：新增 macOS 版。完整记录见 [CHANGELOG.md](CHANGELOG.md)。
+**v1.3.0** 新增文件粘贴和 Windows 系统托盘。完整记录见 [CHANGELOG.md](CHANGELOG.md)。

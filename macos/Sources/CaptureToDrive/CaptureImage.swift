@@ -3,7 +3,6 @@ import ImageIO
 import UniformTypeIdentifiers
 
 struct CaptureImage: Sendable {
-    let id = UUID()
     let preview: CGImage
     let payload: Payload
 

@@ -4,14 +4,14 @@
 
 # Capture to Drive · 截图归档
 
-**Screenshot, paste, archived in Google Drive**
+**Paste screenshots and files into Google Drive**
 
-Full-resolution PNG · Automatic offline retry · macOS menu bar uploads · No in-app sign-in
+Original file formats · Automatic offline retry · macOS menu bar · Windows system tray
 
 [简体中文](README.md) · **English**
 
 [![Release](https://img.shields.io/github/v/release/FelixJiashengFu/capture-to-drive?color=214c3b&label=release)](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest)
-[![Build macOS app](https://github.com/FelixJiashengFu/capture-to-drive/actions/workflows/build-macos.yml/badge.svg)](https://github.com/FelixJiashengFu/capture-to-drive/actions/workflows/build-macos.yml)
+[![Build desktop apps](https://github.com/FelixJiashengFu/capture-to-drive/actions/workflows/build-macos.yml/badge.svg)](https://github.com/FelixJiashengFu/capture-to-drive/actions/workflows/build-macos.yml)
 ![Platforms](https://img.shields.io/badge/platform-macOS%2013%2B%20%7C%20Windows%20x64-214c3b)
 ![Swift](https://img.shields.io/badge/Swift-SwiftUI%20%2B%20AppKit-214c3b)
 ![.NET](https://img.shields.io/badge/.NET-10%20%C2%B7%20WPF-214c3b)
@@ -19,7 +19,7 @@ Full-resolution PNG · Automatic offline retry · macOS menu bar uploads · No i
 
 [Download](#download) · [Quick start](#quick-start) · [Features](#features) · [How it works](#how-it-works) · [FAQ](#faq) · [Build from source](#build-from-source)
 
-<img src="docs/assets/app-preview.svg" width="880" alt="Illustration of the macOS main window and menu bar upload panel, both with right-aligned Liquid Glass switches">
+<img src="docs/assets/app-preview.svg" width="880" alt="The macOS main window previews a screenshot, while the Liquid Glass menu bar panel shows two pasted files">
 
 <sub>macOS interface illustration. Click the viewfinder in the menu bar to open the upload panel. It shares the main window's upload settings.</sub>
 
@@ -29,13 +29,7 @@ Full-resolution PNG · Automatic offline retry · macOS menu bar uploads · No i
 
 ## What it is
 
-Capture to Drive is a small desktop tool: paste a screenshot into it and it is saved to Google Drive as a full-resolution PNG. Files sync through the **Google Drive for desktop** app already signed in on your computer, so the tool itself never needs your Google account and never goes online.
-
-It does one thing and does it carefully:
-
-- **The original image**: always saved as lossless PNG with the same pixels and resolution as the clipboard capture. No scaling, no lossy compression.
-- **Nothing lost offline**: every capture lands in a local pending folder first, then goes to the Drive sync folder. If the sync folder is unavailable the capture stays on your machine and is retried automatically.
-- **Never overwrites**: file names carry a timestamp and a random suffix. If a name still collides with different content, the tool stops and tells you.
+Capture to Drive hands screenshots and files to the **Google Drive for desktop** app already signed in on your computer. Files copied in Finder or File Explorer keep their original format and content. Screenshots pasted as images are saved as full-resolution, lossless PNGs.
 
 ---
 
@@ -43,10 +37,10 @@ It does one thing and does it carefully:
 
 Get the builds from the **[Releases page](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest)**. Neither needs an installer:
 
-| System | Download | Size | How to open |
+| System | Download | Package | How to open |
 | --- | --- | --- | --- |
 | macOS 13 or later, Apple Silicon and Intel | [`CaptureToDrive-macOS-universal.zip`](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest/download/CaptureToDrive-macOS-universal.zip) | about 0.5 MB | Unzip, then open `CaptureToDrive.app` |
-| Windows x64 | [`CaptureToDrive.exe`](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest/download/CaptureToDrive.exe) | about 62 MB (runtime included) | Double-click |
+| Windows x64 | [`CaptureToDrive.exe`](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest/download/CaptureToDrive.exe) | Runtime included | Double-click |
 
 > **First launch**
 > The Mac build is ad hoc signed and not yet notarized by Apple, so macOS blocks the first launch. Go to System Settings → Privacy & Security and click "Open Anyway"; see [Apple's guide](https://support.apple.com/guide/mac-help/mh40616/mac). If Windows shows a SmartScreen prompt, click "More info → Run anyway".
@@ -55,20 +49,22 @@ Get the builds from the **[Releases page](https://github.com/FelixJiashengFu/cap
 
 ## Quick start
 
-**① Start Google Drive for desktop and sign in** → **② Open Capture to Drive** → **③ Take a screenshot, switch back and paste**.
+Start Google Drive for desktop and sign in, then open Capture to Drive. Take a screenshot or copy one or more files in Finder or File Explorer. Switch to Capture to Drive and use the shortcut below or click “粘贴截图或文件” (Paste screenshot or files).
 
 | System | Screenshot to clipboard | Paste |
 | --- | --- | --- |
 | macOS 13 or later, Apple Silicon and Intel | `Control + Shift + Command + 4` | `Command + V` |
 | Windows x64 | `Win + Shift + S` | `Ctrl + V` |
 
-The tool finds "My Drive" by itself and hands captures to a folder named `截图归档` inside it. With several accounts or a mirrored sync folder, choose the destination folder in the app.
+The tool finds “My Drive” and places screenshots and files in a folder named `截图归档` inside it. With several accounts or a mirrored sync folder, choose the destination folder in the app.
 
-On macOS, click the viewfinder in the menu bar to paste a screenshot, choose an image, or drop one image from Finder. Both views share the same right-aligned upload and online-only switches. Liquid Glass is available on macOS 26 and later.
+On macOS, click the viewfinder in the menu bar to paste a screenshot or files, choose an image, or drop one image from Finder. Both views share the same right-aligned upload and online-only switches. Liquid Glass is available on macOS 26 and later.
 
 Pressing `⌘Q` or choosing Quit from the Dock removes the main window and Dock icon while the menu bar panel and queue keep running. Use Open Main Window (打开主窗口) in the panel to bring the window back. Choose Quit Capture to Drive Completely (完全退出截图归档) to stop the menu bar app and queue.
 
-"Upload after import" (导入后自动上传 on macOS, 粘贴后自动上传 on Windows) is on by default. Turn it off to preview first and then click "Upload this capture" (上传这张截图). When the sync folder is temporarily unavailable, submitted captures are kept locally and retried once it returns. Cloud sync status is shown by Google Drive for desktop or the Drive website.
+On Windows, minimizing or closing the window sends it to the system tray and keeps the queue running. Double-click the tray icon to restore the window, or right-click and choose “退出截图归档” (Quit Capture to Drive). The icon may appear under the taskbar’s “^” arrow.
+
+Automatic upload (导入后自动上传 on macOS, 粘贴后自动上传 on Windows) is on by default. Turn it off to review the file names or screenshot preview and then click “上传文件” (Upload files) or “上传这张截图” (Upload this screenshot). If the sync folder is unavailable, submitted items wait locally and are retried once it returns. Check cloud progress in Google Drive for desktop or on the Drive website.
 
 [Downloads](https://github.com/FelixJiashengFu/capture-to-drive/releases) · [Apple screenshot shortcuts](https://support.apple.com/guide/mac-help/mh26782/mac) · [Google Drive for desktop](https://support.google.com/drive/answer/10838124)
 
@@ -78,17 +74,17 @@ Pressing `⌘Q` or choosing Quit from the Dock removes the main window and Dock 
 
 | | Feature | Details |
 | --- | --- | --- |
-| 📋 | **Paste to archive** | One paste and the capture is in the Drive sync folder. There is also a "Paste" button in the window. |
-| ⬆️ | **macOS menu bar uploads** | Paste, choose, or drop one image and change the upload mode directly from the panel. |
-| 🖼️ | **Full-size preview** | The preview appears right after pasting, labelled `PNG · width × height`. |
+| 📋 | **Paste to archive** | Paste a clipboard screenshot or one or more files copied in Finder or File Explorer. |
+| ⬆️ | **macOS menu bar uploads** | Paste screenshots or files, choose an image, or drop one image into the panel. |
+| 🖼️ | **Preview before upload** | See screenshot thumbnails and pixel dimensions, or the names of the files you pasted. |
 | 🔎 | **Finds Drive automatically** | Detects "My Drive" from Google Drive for desktop, including its Simplified Chinese, Traditional Chinese, English, Japanese and Korean folder names. |
 | 📁 | **Choose the destination** | Several accounts, a mirrored folder, or simply a different place: pick any sync folder by hand. |
 | ⏯️ | **Two upload modes** | Automatic upload by default, with an option to preview first and upload on click. |
-| 🔁 | **Local queue with retry** | Captures wait locally while the sync folder is unavailable. The app retries every 12 seconds while open and continues after a restart. |
-| 🛡️ | **No overwriting** | Writes a temporary file and renames it into place. Stops with a message on a same-name file with different content. |
-| 🚦 | **Clear status** | A status bar shows progress and changes colour when it needs you. The side panel shows whether Drive is available and how many captures are pending. |
+| 🔁 | **Local queue with retry** | Submitted items wait locally while the sync folder is unavailable. The app retries every 12 seconds while running and continues after a restart. |
+| 🛡️ | **Keeps existing files** | Adds a suffix when a pasted file has the same name as an existing file with different content. |
+| 🚦 | **Clear status** | A status bar shows progress and changes colour when it needs you. The side panel shows whether Drive is available and how many items are pending. |
 | 🔗 | **Shortcuts** | Open the sync folder, the Drive website or Google Drive for desktop in one click. |
-| 🪟 | **Single instance** | Opening it twice does not create a second window. |
+| 🪟 | **Windows system tray** | The queue keeps running after you minimize or close the window. |
 
 ---
 
@@ -97,9 +93,10 @@ Pressing `⌘Q` or choosing Quit from the Dock removes the main window and Dock 
 ```mermaid
 flowchart LR
     A["<b>System screenshot</b><br/>⌃⇧⌘4 / Win+Shift+S"] --> B["<b>Clipboard</b>"]
-    B -->|"⌘V / Ctrl+V"| C["<b>Capture to Drive</b><br/>read image · preview<br/>encode as PNG"]
+    H["<b>Finder or File Explorer</b><br/>copy one or more files"] --> B
+    B -->|"⌘V / Ctrl+V"| C["<b>Capture to Drive</b><br/>preview and submit<br/>PNG screenshots · original file formats"]
     M["<b>macOS menu bar</b><br/>choose or drop an image"] --> C
-    C --> D["<b>Local pending folder</b><br/>Pending<br/>captures wait here while the<br/>sync folder is unavailable<br/>retried every 12 s"]
+    C --> D["<b>Local pending folder</b><br/>Items wait here while the<br/>sync folder is unavailable<br/>retried every 12 s"]
     D -->|"sync folder available"| E["<b>Drive sync folder</b><br/>My Drive / 截图归档"]
     E --> F["<b>Google Drive for desktop</b><br/>does the upload"]
     F --> G["<b>Cloud</b>"]
@@ -110,12 +107,10 @@ The tool's only job is to place each file in the sync folder **complete, once, a
 <details>
 <summary><b>Reliability details</b></summary>
 
-- **File names**: `Screenshot-yyyy-MM-dd_HHmmss-<12 random hex digits>.png`, for example `Screenshot-2026-12-03_101530-3f9a1c0b7d2e.png`. They sort by time, and the suffix avoids collisions.
-- **Atomic writes**: the file is written as `.CaptureToDrive-<random>.tmp` in the destination folder and renamed once complete, so Drive never syncs a half-written image.
-- **Disk first**: each capture is written to the local pending folder and removed from the queue only after it has been copied to the sync folder.
-- **Same-name files**: an existing file with the same name is compared by content. Identical content counts as already submitted. Different content stops the queue with a message and nothing is overwritten.
-- **Retry timing**: every 12 seconds while the app is open, immediately when you click "Retry" (重试), and again at the next launch.
-- **In order**: the queue is processed sorted by file name.
+- Screenshots use `Screenshot-yyyy-MM-dd_HHmmss-<12 random hex digits>.png`. Pasted files keep their original name and extension.
+- Each file is written under a temporary name in the destination folder. Once the write completes, the app renames it and clears the local queue entry.
+- Identical files with the same name count as already submitted. When the content differs, a pasted file receives a suffix. A conflict with an automatically named screenshot stays in the queue and shows a message.
+- The app retries the queue every 12 seconds while running, immediately when you click “重试” (Retry), and again at the next launch.
 
 </details>
 
@@ -147,9 +142,9 @@ No to both. The tool contains no networking code. It reads the clipboard and wri
 </details>
 
 <details>
-<summary><b>It says "待连接" (not connected) or that captures are saved locally and waiting</b></summary>
+<summary><b>It says “待连接” (waiting for a connection) or that items are saved locally and waiting</b></summary>
 
-No usable Drive sync folder was found. Open Google Drive for desktop and check that it is running and signed in, or choose the sync folder by hand. The queued captures are submitted automatically afterwards. There is no need to paste again.
+Open Google Drive for desktop and check that it is running and signed in, or choose the sync folder by hand. The app submits queued items automatically once the folder is available.
 
 </details>
 
@@ -161,9 +156,9 @@ A different file with that name already exists in the destination, and the tool 
 </details>
 
 <details>
-<summary><b>It says there is no image on the clipboard</b></summary>
+<summary><b>It says there is no screenshot or file on the clipboard</b></summary>
 
-Take the screenshot again. On macOS use the shortcut that includes `Control`, which copies to the clipboard instead of saving a file to the desktop. Then paste into the tool.
+Select the files in Finder or File Explorer and use Copy, then paste them. For a screenshot, use the shortcut in the table above to put an image on the clipboard.
 
 </details>
 
@@ -223,7 +218,8 @@ capture-to-drive/
 │   ├── Resources/                  Info.plist and app icon
 │   └── scripts/build-app.sh        Universal build, signing, packaging
 ├── windows/CaptureToDrive/         WPF app (.NET 10, single-file x64 publish)
-├── .github/workflows/              macOS build, tests and launch check
+├── windows/CaptureToDrive.SmokeTests/  Windows clipboard, queue and tray tests
+├── .github/workflows/              Builds, tests and launch checks for both platforms
 ├── docs/assets/                    Images for this page
 └── CHANGELOG.md                    Release notes (Chinese)
 ```
@@ -234,12 +230,11 @@ The macOS app uses Swift, SwiftUI, and AppKit. The Windows app uses C# and WPF. 
 
 | Item | Status |
 | --- | --- |
-| Native macOS build (GitHub Actions, `macos-15`) | Passing |
-| 3 macOS unit tests: the queue survives a reopen and submits when Drive returns, a retry never overwrites a different file with the same name, discovery finds both current and legacy Drive mounts | Passing |
-| macOS launch check | Passing |
-| Apple notarization | Not done yet, ad hoc signature only |
-| Automated Windows tests | None in the repository, verified by hand |
+| macOS 26 | Queue and destination discovery unit tests, universal build, app launch |
+| Windows Server 2025 x64 | File paste, offline queue, restoring from the tray, standalone app launch |
+
+[GitHub Actions runs](https://github.com/FelixJiashengFu/capture-to-drive/actions/workflows/build-macos.yml)
 
 ## Changelog
 
-Current version **v1.1.0**: adds the macOS app. See [CHANGELOG.md](CHANGELOG.md).
+**v1.3.0** adds file pasting and the Windows system tray. See [CHANGELOG.md](CHANGELOG.md).
