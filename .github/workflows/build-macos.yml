@@ -27,7 +27,9 @@ jobs:
 
       - name: Run macOS tests
         timeout-minutes: 3
-        run: swift test --package-path macos --skip-build
+        run: |
+          bin_path="$(swift build --package-path macos --show-bin-path)"
+          NSUnbufferedIO=YES xcrun xctest "$bin_path/CaptureToDrivePackageTests.xctest"
 
       - name: Build and sign universal app bundle
         run: bash macos/scripts/build-app.sh dist
