@@ -42,6 +42,7 @@ internal static class Program
             VerifyQueueIsolation(root.FullName);
             VerifyPublishedAlternateRetry(root.FullName);
             await VerifyClipboardAndTrayAsync(root.FullName);
+            await VerifyRetryAfterDiscoveryFailureAsync(root.FullName);
             await VerifyTrayExitDuringWorkAsync(root.FullName);
         }
         finally
@@ -96,16 +97,27 @@ internal static class Program
         string corrupt = Path.Combine(store.PendingFolder, "File-2000-01-01_000000-0123456789ab");
         Directory.CreateDirectory(corrupt);
         File.WriteAllBytes(Path.Combine(corrupt, "payload"), [255]);
+        string unexpected = Directory.CreateDirectory(Path.Combine(store.PendingFolder,
+            "File-2000-01-01_000000-fedcba987654")).FullName;
+        File.WriteAllText(Path.Combine(unexpected, "name"), "archive.txt");
+        File.WriteAllText(Path.Combine(unexpected, "payload"), "queued");
+        File.WriteAllText(Path.Combine(unexpected, "recovery.txt"), "keep this too");
+        string misplacedFile = Path.Combine(store.PendingFolder, "File-2000-01-01_000000-0123456789cd");
+        File.WriteAllText(misplacedFile, "retain");
+        string misplacedFolder = Directory.CreateDirectory(Path.Combine(store.PendingFolder, "Screenshot-damaged.png")).FullName;
         string destination = Directory.CreateDirectory(Path.Combine(root, "isolation-drive")).FullName;
         string conflictDestination = Path.Combine(destination, conflictName);
         File.WriteAllBytes(conflictDestination, [99]);
 
         SyncResult report = store.SubmitPending(new DriveTarget(destination, false));
-        Require(report is { Remaining: 2, Error: not null } && report.Submitted.SequenceEqual([validName]),
+        Require(report is { Remaining: 5, Error: not null } && report.Submitted.SequenceEqual([validName]),
             "An older conflicting or malformed queue entry must not block a later healthy entry.");
         Require(File.ReadAllBytes(Path.Combine(destination, validName)).SequenceEqual(bytes)
             && File.ReadAllBytes(conflictDestination).SequenceEqual(new byte[] { 99 })
-            && File.Exists(conflictPending) && Directory.Exists(corrupt),
+            && File.Exists(conflictPending) && Directory.Exists(corrupt)
+            && File.Exists(misplacedFile) && Directory.Exists(misplacedFolder)
+            && File.ReadAllText(Path.Combine(unexpected, "recovery.txt")) == "keep this too"
+            && !File.Exists(Path.Combine(destination, "archive.txt")),
             "Queue isolation must preserve both blocked input and existing destination bytes.");
         Console.WriteLine("Passed internal destination protection and queue fault isolation.");
     }
@@ -120,10 +132,19 @@ internal static class Program
         string alternate = $"retry ({Path.GetFileName(entry)[^12..]}).txt";
         string destination = Directory.CreateDirectory(Path.Combine(root, "retry-drive")).FullName;
         File.Copy(source, Path.Combine(destination, alternate));
+        string retired = Directory.CreateDirectory(Path.Combine(store.PendingFolder,
+            $".CaptureToDrive-{Guid.NewGuid():N}.done")).FullName;
+        File.Copy(source, Path.Combine(retired, "payload"));
+        string other = Directory.CreateDirectory(Path.Combine(store.PendingFolder,
+            $".CaptureToDrive-{Guid.NewGuid():N}.done")).FullName;
+        File.Copy(source, Path.Combine(other, "payload"));
+        File.WriteAllText(Path.Combine(other, "recovery.txt"), "keep");
 
         SyncResult report = store.SubmitPending(new DriveTarget(destination, false));
         Require(report.Remaining == 0 && report.Submitted.SequenceEqual([alternate])
-            && Directory.EnumerateFiles(destination).Count() == 1 && !Directory.Exists(entry),
+            && Directory.EnumerateFiles(destination).Count() == 1 && !Directory.Exists(entry)
+            && !Directory.Exists(retired) && File.Exists(Path.Combine(other, "payload"))
+            && File.ReadAllText(Path.Combine(other, "recovery.txt")) == "keep",
             "A retry must recognize the previously published alternate when the original name is now free.");
         Console.WriteLine("Passed repeat submission after publication and before queue cleanup.");
     }
@@ -201,6 +222,45 @@ internal static class Program
                 window.ExitFromTray();
             Clipboard.Clear();
         }
+    }
+
+    private static async Task VerifyRetryAfterDiscoveryFailureAsync(string root)
+    {
+        var store = new CaptureStore(Path.Combine(root, "partial-profile"));
+        store.SaveSettings(new CaptureSettings(AutoUpload: false));
+        bool discoveryFails = false;
+        var window = new MainWindow(store, () => discoveryFails ? throw new IOException("Drive unavailable") : []);
+        window.Show();
+        try
+        {
+            var paste = (Button)window.FindName("PasteButton");
+            var upload = (Button)window.FindName("UploadButton");
+            var files = (TextBlock)window.FindName("FileNames");
+            await UntilAsync(() => paste.IsEnabled, "initial discovery");
+            string first = Path.Combine(root, "readable.txt");
+            string missing = Path.Combine(root, "temporarily-missing.txt");
+            File.WriteAllText(first, "ready");
+            Clipboard.SetFileDropList(new StringCollection { first, missing });
+            paste.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(() => upload.IsEnabled && files.Text.Contains("readable.txt"), "mixed file preview");
+            discoveryFails = true;
+            upload.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(() => paste.IsEnabled, "failed discovery after enqueue");
+            Require(upload.IsEnabled && files.Text == Path.GetFileName(missing)
+                && store.SubmitPending(null).Remaining == 1,
+                "A Drive refresh error must keep only the unsaved files selected for retry.");
+            File.WriteAllText(missing, "available again");
+            discoveryFails = false;
+            upload.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(() => paste.IsEnabled, "retry of the previously unavailable file");
+            Require(store.SubmitPending(null).Remaining == 2, "Retry must enqueue each file exactly once.");
+        }
+        finally
+        {
+            window.ExitFromTray();
+            Clipboard.Clear();
+        }
+        Console.WriteLine("Passed partial enqueue retry after Drive discovery failure.");
     }
 
     private static async Task VerifyTrayExitDuringWorkAsync(string root)

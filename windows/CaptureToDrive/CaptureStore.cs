@@ -197,7 +197,7 @@ internal sealed class CaptureStore(string profile)
                     // Retire the entry atomically so a failed cleanup cannot break the next retry.
                     string retired = Path.Combine(PendingFolder, $".CaptureToDrive-{Guid.NewGuid():N}.done");
                     Directory.Move(item.Entry, retired);
-                    DeleteDirectoryIfPresent(retired);
+                    CleanRetiredEntry(retired);
                 }
                 else
                 {
@@ -242,13 +242,25 @@ internal sealed class CaptureStore(string profile)
         if (!Directory.Exists(PendingFolder))
             return ([], 0);
 
+        // A prior run may have stopped between retiring an entry and removing its local copy.
+        const string prefix = ".CaptureToDrive-";
+        const string suffix = ".done";
+        foreach (string entry in Directory.EnumerateDirectories(PendingFolder, prefix + "*" + suffix))
+        {
+            string name = Path.GetFileName(entry);
+            if (name.Length == prefix.Length + 32 + suffix.Length
+                && Guid.TryParseExact(name.AsSpan(prefix.Length, 32), "N", out _))
+                CleanRetiredEntry(entry);
+        }
+
         int invalid = 0;
         List<PendingItem> pending = [];
-        foreach (string screenshot in Directory.EnumerateFiles(PendingFolder, "Screenshot-*.png"))
+        foreach (string screenshot in Directory.EnumerateFileSystemEntries(PendingFolder, "Screenshot-*.png"))
         {
             try
             {
-                if (new FileInfo(screenshot).LinkTarget is null)
+                var file = new FileInfo(screenshot);
+                if (file.Exists && file.LinkTarget is null)
                 {
                     pending.Add(new PendingItem(screenshot, screenshot, Path.GetFileName(screenshot)));
                     continue;
@@ -258,7 +270,7 @@ internal sealed class CaptureStore(string profile)
             invalid++;
         }
 
-        foreach (string entry in Directory.EnumerateDirectories(PendingFolder, "File-*"))
+        foreach (string entry in Directory.EnumerateFileSystemEntries(PendingFolder, "File-*"))
         {
             try
             {
@@ -267,7 +279,8 @@ internal sealed class CaptureStore(string profile)
                 var nameFile = new FileInfo(Path.Combine(entry, "name"));
                 if (key.Length >= 18 && new DirectoryInfo(entry).LinkTarget is null
                     && File.Exists(source) && new FileInfo(source).LinkTarget is null
-                    && nameFile.Exists && nameFile.LinkTarget is null && nameFile.Length <= 1024)
+                    && nameFile.Exists && nameFile.LinkTarget is null && nameFile.Length <= 1024
+                    && !Directory.EnumerateFileSystemEntries(entry).Skip(2).Any())
                 {
                     string name = File.ReadAllText(nameFile.FullName);
                     if (IsFileName(name))
@@ -384,6 +397,21 @@ internal sealed class CaptureStore(string profile)
     private static void DeleteDirectoryIfPresent(string path)
     {
         try { Directory.Delete(path, recursive: true); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    private static void CleanRetiredEntry(string path)
+    {
+        try
+        {
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0 ||
+                Directory.EnumerateFileSystemEntries(path).Any(child => Path.GetFileName(child) is not ("payload" or "name")))
+                return;
+            File.Delete(Path.Combine(path, "payload"));
+            File.Delete(Path.Combine(path, "name"));
+            Directory.Delete(path);
+        }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
     }

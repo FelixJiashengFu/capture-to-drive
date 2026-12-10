@@ -216,6 +216,61 @@ final class CaptureQueueTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: profile.appendingPathComponent("Pending").appendingPathComponent(name)), bytes)
     }
 
+    func testMalformedFileRecordsKeepTheirContentsAndDoNotBlockValidFiles() async throws {
+        let root = try temporaryFolder()
+        let queue = CaptureQueue(profile: root)
+        let pending = root.appendingPathComponent("Pending")
+        let output = try temporaryFolder()
+        let valid = try await queue.enqueue(Data([1]))
+        let extra = pending.appendingPathComponent("File-extra")
+        let oversized = pending.appendingPathComponent("File-oversized")
+        for record in [extra, oversized] {
+            try FileManager.default.createDirectory(at: record, withIntermediateDirectories: false)
+            try Data([2]).write(to: record.appendingPathComponent("payload"))
+        }
+        try Data("notes.txt".utf8).write(to: extra.appendingPathComponent("name"))
+        let backup = extra.appendingPathComponent("previous-version.txt")
+        try Data([3]).write(to: backup)
+        try Data(repeating: 65, count: 4096).write(to: oversized.appendingPathComponent("name"))
+
+        let report = try await queue.submit(to: DriveTarget(root: output, useArchiveSubfolder: false))
+        XCTAssertEqual(report.submitted, [valid])
+        XCTAssertEqual(report.unreadable, 2)
+        XCTAssertEqual(report.remaining, 2)
+        XCTAssertEqual(try Data(contentsOf: backup), Data([3]))
+        XCTAssertEqual(try Data(contentsOf: extra.appendingPathComponent("payload")), Data([2]))
+        XCTAssertEqual(try Data(contentsOf: oversized.appendingPathComponent("payload")), Data([2]))
+    }
+
+    func testReopenCleansOnlyRecognizableRetiredFileRecords() async throws {
+        let root = try temporaryFolder()
+        let pending = root.appendingPathComponent("Pending")
+        let record = pending.appendingPathComponent(".CaptureToDrive-\(UUID().uuidString).submitted")
+        let partial = pending.appendingPathComponent(".CaptureToDrive-\(UUID().uuidString).submitted")
+        let unexpected = pending.appendingPathComponent(".CaptureToDrive-\(UUID().uuidString).submitted")
+        let unrelated = pending.appendingPathComponent(".CaptureToDrive-private.submitted")
+        let link = pending.appendingPathComponent(".CaptureToDrive-\(UUID().uuidString).submitted")
+        let external = try temporaryFolder()
+        for folder in [record, partial, unexpected, unrelated, external] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data("notes.txt".utf8).write(to: folder.appendingPathComponent("name"))
+        }
+        try Data([1]).write(to: record.appendingPathComponent("payload"))
+        try Data([1]).write(to: record.appendingPathComponent(".DS_Store"))
+        let otherData = unexpected.appendingPathComponent("user-file")
+        try Data([2]).write(to: otherData)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: external)
+
+        let report = try await CaptureQueue(profile: root).submit(to: nil)
+        XCTAssertEqual(report.remaining, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: record.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: partial.path))
+        XCTAssertEqual(try Data(contentsOf: otherData), Data([2]))
+        for folder in [unexpected, unrelated, link, external] {
+            XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("name")), Data("notes.txt".utf8))
+        }
+    }
+
     func testDiscoveryFindsFileProviderAndLegacyMounts() throws {
         let root = try temporaryFolder()
         let cloud = root.appendingPathComponent("CloudStorage")

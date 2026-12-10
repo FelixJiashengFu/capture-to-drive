@@ -231,6 +231,10 @@ public partial class MainWindow : Window
             throw;
         }
 
+        // Keep the unsaved selection retryable even if the subsequent Drive refresh fails.
+        if (report.Failed.Count > 0)
+            SetPreview(new ClipboardEntry(null, report.Failed));
+
         if (report.Saved.Count > 0)
         {
             SetStatus("已保存在本机", report.Saved.Count == 1 ? report.Saved[0] : $"共 {report.Saved.Count} 个文件。");
@@ -239,7 +243,6 @@ public partial class MainWindow : Window
 
         if (report.Failed.Count > 0)
         {
-            SetPreview(new ClipboardEntry(null, report.Failed));
             const string hint = "请确认复制的是可读文件，并检查本机剩余空间。";
             string detail = report.Saved.Count == 0 ? hint : $"已保存 {report.Saved.Count} 个。{hint}";
             SetStatus($"{report.Failed.Count} 个文件未能保存", detail, attention: true);

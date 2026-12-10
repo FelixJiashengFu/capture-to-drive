@@ -1,4 +1,9 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
 
 public struct SyncResult: Sendable {
     public enum Problem: Sendable, Equatable {
@@ -177,20 +182,51 @@ public actor CaptureQueue {
             try files.removeItem(at: item.entry)
             return
         }
-        // Hide the completed record before recursive cleanup, which could fail partway.
+        // Mark the published record complete before deleting its local copies.
         let retired = pending.appendingPathComponent(".CaptureToDrive-\(UUID().uuidString).submitted")
         try files.moveItem(at: item.entry, to: retired)
-        try? files.removeItem(at: retired)
+        cleanRetiredRecord(at: retired)
+    }
+
+    private func isRetiredRecord(_ name: String) -> Bool {
+        let prefix = ".CaptureToDrive-"
+        let suffix = ".submitted"
+        guard name.hasPrefix(prefix), name.hasSuffix(suffix) else { return false }
+        let id = name.dropFirst(prefix.count).dropLast(suffix.count)
+        return id.count == 36 && UUID(uuidString: String(id)) != nil
+    }
+
+    private func recordFiles(at entry: URL) throws -> [URL] {
+        guard try itemType(at: entry) == .typeDirectory else { throw FileError.invalidPendingItem }
+        let children = try files.contentsOfDirectory(at: entry, includingPropertiesForKeys: nil)
+        for child in children {
+            // Finder can add .DS_Store when the user inspects a queued record.
+            guard ["name", "payload", ".DS_Store"].contains(child.lastPathComponent),
+                  try itemType(at: child) == .typeRegular else { throw FileError.invalidPendingItem }
+        }
+        return children
+    }
+
+    private func cleanRetiredRecord(at entry: URL) {
+        guard let children = try? recordFiles(at: entry) else { return }
+        for child in children {
+            guard unlink(child.path) == 0 else { return }
+        }
+        // rmdir leaves any unrecognized data added during cleanup intact.
+        _ = rmdir(entry.path)
     }
 
     private func pendingFiles() throws -> (items: [PendingItem], unreadable: Int) {
         guard let type = try itemType(at: pending) else { return ([], 0) }
         guard type == .typeDirectory else { throw FileError.invalidPendingItem }
-        let entries = try files.contentsOfDirectory(at: pending, includingPropertiesForKeys: nil,
-                                                    options: .skipsHiddenFiles)
+        let entries = try files.contentsOfDirectory(at: pending, includingPropertiesForKeys: nil)
         var items: [PendingItem] = []
         var unreadable = 0
         for entry in entries {
+            if isRetiredRecord(entry.lastPathComponent) {
+                cleanRetiredRecord(at: entry)
+                continue
+            }
             do {
                 if let item = try readPendingItem(at: entry) { items.append(item) }
             } catch {
@@ -214,14 +250,18 @@ public actor CaptureQueue {
             return PendingItem(entry: entry, source: entry, name: name)
         }
         guard name.hasPrefix("File-"), name.count > "File-".count else { return nil }
-        guard try itemType(at: entry) == .typeDirectory else { throw FileError.invalidPendingItem }
+        let children = try recordFiles(at: entry)
         let source = entry.appendingPathComponent("payload")
         let metadata = entry.appendingPathComponent("name")
-        guard try itemType(at: source) == .typeRegular, try itemType(at: metadata) == .typeRegular else {
+        let names = Set(children.map(\.lastPathComponent))
+        guard names.contains("payload"), names.contains("name") else {
             throw FileError.invalidPendingItem
         }
-        let original = try String(contentsOf: metadata, encoding: .utf8)
-        guard isSafeFileName(original) else { throw FileError.invalidPendingItem }
+        let handle = try FileHandle(forReadingFrom: metadata)
+        defer { try? handle.close() }
+        guard let bytes = try handle.read(upToCount: 1025), bytes.count <= 1024,
+              let original = String(data: bytes, encoding: .utf8), isSafeFileName(original)
+        else { throw FileError.invalidPendingItem }
         return PendingItem(entry: entry, source: source, name: original)
     }
 
