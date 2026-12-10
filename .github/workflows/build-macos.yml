@@ -22,8 +22,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Compile the macOS test bundle
+        run: swift build --package-path macos --build-tests
+
       - name: Run macOS tests
-        run: swift test --package-path macos
+        timeout-minutes: 3
+        run: swift test --package-path macos --skip-build
 
       - name: Build and sign universal app bundle
         run: bash macos/scripts/build-app.sh dist
