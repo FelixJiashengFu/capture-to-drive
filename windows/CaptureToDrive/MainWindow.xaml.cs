@@ -15,7 +15,6 @@ public partial class MainWindow : Window
 {
     private readonly CaptureStore _store;
     private readonly Func<IReadOnlyList<DriveTarget>> _discover;
-    private readonly SemaphoreSlim _operations = new(1, 1);
     private readonly DispatcherTimer _refreshTimer = new() { Interval = TimeSpan.FromSeconds(12) };
     private readonly TrayIcon _trayIcon;
     private CaptureSettings _settings;
@@ -24,6 +23,8 @@ public partial class MainWindow : Window
     private bool _targetAvailable;
     private bool _multipleTargets;
     private int _remaining;
+    private bool _isBusy;
+    private bool _exitPending;
     private bool _exitRequested;
     private WindowState _restoredState = WindowState.Normal;
 
@@ -58,11 +59,7 @@ public partial class MainWindow : Window
             _refreshTimer.Start();
             await RunAsync(RefreshDriveAsync);
         };
-        _refreshTimer.Tick += async (_, _) =>
-        {
-            if (_operations.CurrentCount > 0)
-                await RunAsync(RefreshDriveAsync);
-        };
+        _refreshTimer.Tick += async (_, _) => await RunAsync(RefreshDriveAsync);
     }
 
     protected override void OnStateChanged(EventArgs e)
@@ -111,8 +108,20 @@ public partial class MainWindow : Window
 
     internal void ExitFromTray()
     {
-        _exitRequested = true;
-        Close();
+        if (_exitRequested)
+            return;
+
+        _exitPending = true;
+        _refreshTimer.Stop();
+        if (_isBusy)
+        {
+            SetStatus("正在完成当前操作，随后退出");
+        }
+        else
+        {
+            _exitRequested = true;
+            Close();
+        }
     }
 
     private async void Window_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -122,36 +131,42 @@ public partial class MainWindow : Window
 
         e.Handled = true;
         if (!e.IsRepeat)
-            await RunUiActionAsync(PasteAsync);
+            await RunAsync(PasteAsync);
     }
 
-    private async void Paste_Click(object sender, RoutedEventArgs e) => await RunUiActionAsync(PasteAsync);
+    private async void Paste_Click(object sender, RoutedEventArgs e) => await RunAsync(PasteAsync);
 
-    private async void Upload_Click(object sender, RoutedEventArgs e) => await RunUiActionAsync(QueueCaptureAsync);
+    private async void Upload_Click(object sender, RoutedEventArgs e) => await RunAsync(QueueCaptureAsync);
 
     private async void Retry_Click(object sender, RoutedEventArgs e) => await RunAsync(RefreshDriveAsync);
 
-    private async void Automatic_Click(object sender, RoutedEventArgs e) => await RunAsync(async () =>
+    private async void Automatic_Click(object sender, RoutedEventArgs e)
     {
-        await SaveSettingsAsync(_settings with { AutoUpload = AutomaticToggle.IsChecked == true });
-    });
+        bool autoUpload = AutomaticToggle.IsChecked == true;
+        await RunAsync(() => SaveSettingsAsync(_settings with { AutoUpload = autoUpload }));
+    }
 
-    private async void ChooseFolder_Click(object sender, RoutedEventArgs e)
+    private async void ChooseFolder_Click(object sender, RoutedEventArgs e) => await RunAsync(async () =>
     {
         var dialog = new OpenFolderDialog { Title = "选择 Google Drive 同步文件夹" };
         if (_targetAvailable && _settings.Target is { } existing)
             dialog.InitialDirectory = existing.Root;
-        if (dialog.ShowDialog(this) != true)
+        if (dialog.ShowDialog(this) != true || _exitPending)
             return;
 
-        await RunAsync(async () =>
+        var target = new DriveTarget(dialog.FolderName, false);
+        string? error = await Task.Run(() => _store.GetDestinationError(target));
+        if (error is not null)
         {
-            await SaveSettingsAsync(_settings with { Target = new DriveTarget(dialog.FolderName, false) });
-            _requiresFolderChoice = false;
-            SetStatus("同步文件夹已设置");
-            await RefreshDriveAsync();
-        });
-    }
+            SetStatus("无法使用此同步文件夹", error, attention: true);
+            return;
+        }
+
+        await SaveSettingsAsync(_settings with { Target = target });
+        _requiresFolderChoice = false;
+        SetStatus("同步文件夹已设置");
+        await RefreshDriveAsync();
+    });
 
     private async Task PasteAsync()
     {
@@ -202,13 +217,12 @@ public partial class MainWindow : Window
             return;
 
         capture.Submitted = true;
-        UpdateControls();
         SetStatus(capture.Entry.Image is null ? "正在保存文件" : "正在保存截图");
         EnqueueResult report;
         try
         {
             report = await Task.Run(() => capture.Entry.Image is { } image
-                ? new EnqueueResult([_store.Enqueue(image)], [])
+                ? new EnqueueResult([_store.EnqueueScreenshot(file => ClipboardCapture.WritePng(image, file))], [])
                 : _store.EnqueueFiles(capture.Entry.Files));
         }
         catch
@@ -219,12 +233,11 @@ public partial class MainWindow : Window
 
         if (report.Saved.Count > 0)
         {
-            if (capture == _capture)
-                SetStatus("已保存在本机", report.Saved.Count == 1 ? report.Saved[0] : $"共 {report.Saved.Count} 个文件。");
-            await RunAsync(RefreshDriveAsync);
+            SetStatus("已保存在本机", report.Saved.Count == 1 ? report.Saved[0] : $"共 {report.Saved.Count} 个文件。");
+            await RefreshDriveAsync();
         }
 
-        if (capture == _capture && report.Failed.Count > 0)
+        if (report.Failed.Count > 0)
         {
             SetPreview(new ClipboardEntry(null, report.Failed));
             const string hint = "请确认复制的是可读文件，并检查本机剩余空间。";
@@ -244,13 +257,13 @@ public partial class MainWindow : Window
         }
 
         DriveTarget? target = _settings.Target;
-        _targetAvailable = target is not null && await Task.Run(() => target.IsAvailable);
-        SyncResult sync = await Task.Run(() => _store.SubmitPending(_targetAvailable ? target : null));
+        SyncResult sync = await Task.Run(() => _store.SubmitPending(target));
+        _targetAvailable = sync.TargetAvailable;
         _remaining = sync.Remaining;
 
         if (sync.Error is not null)
         {
-            SetStatus("仍有项目待上传", sync.Error, attention: true);
+            SetStatus(sync.Remaining > 0 ? "仍有项目待上传" : "请检查同步文件夹", sync.Error, attention: true);
         }
         else if (sync.Submitted.Count > 0)
         {
@@ -276,19 +289,11 @@ public partial class MainWindow : Window
 
     private async Task RunAsync(Func<Task> action)
     {
-        await _operations.WaitAsync();
-        try
-        {
-            await RunUiActionAsync(action);
-        }
-        finally
-        {
-            _operations.Release();
-        }
-    }
+        if (_isBusy || _exitPending)
+            return;
 
-    private async Task RunUiActionAsync(Func<Task> action)
-    {
+        _isBusy = true;
+        UpdateControls();
         try { await action(); }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
             or FormatException or InvalidOperationException or ExternalException or NotSupportedException)
@@ -298,15 +303,21 @@ public partial class MainWindow : Window
         }
         finally
         {
+            _isBusy = false;
             UpdateControls();
+            if (_exitPending)
+                ExitFromTray();
         }
     }
 
     private void UpdateControls()
     {
         AutomaticToggle.IsChecked = _settings.AutoUpload;
-        AutomaticToggle.IsEnabled = !_requiresFolderChoice;
-        UploadButton.IsEnabled = _capture is { Submitted: false };
+        AutomaticToggle.IsEnabled = !_requiresFolderChoice && !_isBusy;
+        UploadButton.IsEnabled = !_isBusy && _capture is { Submitted: false };
+        PasteButton.IsEnabled = !_isBusy;
+        ChooseFolderButton.IsEnabled = !_isBusy;
+        RetryButton.IsEnabled = !_isBusy;
         PendingText.Text = $"{_remaining} 个待上传";
         PendingPanel.Visibility = _remaining > 0 ? Visibility.Visible : Visibility.Collapsed;
 
@@ -349,13 +360,16 @@ public partial class MainWindow : Window
             OpenCompanion(() => DriveDesktop.Open(Directory.Exists(target.Folder) ? target.Folder : target.Root));
     }
 
-    private void OpenCompanion(Action launch)
+    private void OpenPending_Click(object sender, RoutedEventArgs e) =>
+        OpenCompanion(() => DriveDesktop.Open(_store.PendingFolder), "请检查本机待上传文件夹能否访问。");
+
+    private void OpenCompanion(Action launch, string? hint = null)
     {
         try { launch(); }
         catch (Exception exception) when (exception is Win32Exception or IOException
             or UnauthorizedAccessException or InvalidOperationException)
         {
-            SetStatus("无法打开此位置", "请确认 Google Drive 桌面版或默认浏览器可用。", attention: true);
+            SetStatus("无法打开此位置", hint ?? "请确认 Google Drive 桌面版或默认浏览器可用。", attention: true);
         }
     }
 }

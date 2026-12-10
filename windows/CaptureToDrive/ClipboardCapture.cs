@@ -9,6 +9,13 @@ internal sealed record ClipboardEntry(BitmapSource? Image, IReadOnlyList<string>
 
 internal static class ClipboardCapture
 {
+    public static void WritePng(BitmapSource image, Stream destination)
+    {
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        encoder.Save(destination);
+    }
+
     public static async Task<ClipboardEntry?> ReadAsync()
     {
         for (int attempt = 0; ; attempt++)

@@ -136,6 +136,8 @@
                                             Style="{StaticResource Action}" Click="Retry_Click" />
                                     <TextBlock x:Name="PendingText" Style="{StaticResource MutedText}" VerticalAlignment="Center" />
                                 </DockPanel>
+                                <Button Content="打开本机待上传文件夹" Style="{StaticResource Action}"
+                                        Margin="0,8,0,0" Click="OpenPending_Click" />
                             </StackPanel>
                         </StackPanel>
                     </Border>

@@ -74,6 +74,11 @@ struct MenuBarCaptureView: View {
             Button(action: chooseFolder) {
                 Label("选择同步文件夹…", systemImage: "folder.badge.gearshape")
             }
+            if model.canRediscover {
+                Button(action: model.rediscoverFolder) {
+                    Label("重新自动查找", systemImage: "arrow.clockwise")
+                }
+            }
             if model.targetAvailable {
                 Button(action: model.openFolder) {
                     Label("打开同步文件夹", systemImage: "folder")
@@ -81,6 +86,11 @@ struct MenuBarCaptureView: View {
             } else {
                 Button(action: model.openDesktopDrive) {
                     Label("打开 Drive 桌面版", systemImage: "externaldrive")
+                }
+            }
+            if model.canRetry {
+                Button(action: model.openPendingFolder) {
+                    Label("打开待上传目录", systemImage: "folder")
                 }
             }
             Divider()
@@ -136,26 +146,35 @@ struct MenuBarCaptureView: View {
     }
 
     private var status: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 8) {
+                statusRow(model.status)
+                Spacer(minLength: 0)
+                if model.canRetry {
+                    Button(model.pending > 0 ? "重试（\(model.pending)）" : "重试") { Task { await model.refresh() } }
+                        .help("重新检查待上传队列")
+                } else if !model.firstCheck && model.target == nil {
+                    Button("选择文件夹…", action: chooseFolder)
+                }
+            }
+            if let queueStatus = model.queueStatus { statusRow(queueStatus) }
+        }
+        .controlSize(.small)
+    }
+
+    private func statusRow(_ status: CaptureModel.Status) -> some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: model.status.needsAttention ? "exclamationmark.circle" : "info.circle")
-                .foregroundStyle(model.status.needsAttention ? Color.orange : Color.secondary)
+            Image(systemName: status.needsAttention ? "exclamationmark.circle" : "info.circle")
+                .foregroundStyle(status.needsAttention ? Color.orange : Color.secondary)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(model.status.title).font(.caption.weight(.semibold))
-                if let detail = model.status.detail {
+                Text(status.title).font(.caption.weight(.semibold))
+                if let detail = status.detail {
                     Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
             }
             .accessibilityElement(children: .combine)
-            Spacer(minLength: 0)
-            if model.pending > 0 {
-                Button("重试（\(model.pending)）") { Task { await model.refresh() } }
-                    .help("重试 \(model.pending) 个待上传项目")
-            } else if !model.firstCheck && model.target == nil {
-                Button("选择文件夹…", action: chooseFolder)
-            }
         }
-        .controlSize(.small)
     }
 
     @ViewBuilder

@@ -24,49 +24,48 @@ final class CaptureModel: ObservableObject {
     @Published private(set) var targetAvailable = false
     @Published private(set) var multipleTargets = false
     @Published private(set) var firstCheck = true
+    @Published private var invalidSavedTarget = false
     @Published private(set) var pending = 0
     @Published private(set) var status = Status(title: "等待导入")
+    @Published private(set) var queueStatus: Status?
     @Published var autoUpload: Bool {
         didSet { preferences.set(autoUpload, forKey: Self.automaticKey) }
     }
-    @Published var onlineOnly: Bool {
-        didSet {
-            preferences.set(onlineOnly, forKey: Self.onlineOnlyKey)
-            if !onlineOnly { awaitingRelease = [] }
-        }
-    }
 
     private let queue: CaptureQueue
+    private let pendingFolder: URL
     private let preferences: UserDefaults
     private var checking = false
     private var checkAgain = false
-    private var awaitingRelease: [String] {
-        didSet { preferences.set(awaitingRelease, forKey: Self.releaseKey) }
-    }
-
     private static let targetKey = "driveTarget"
     private static let automaticKey = "autoUpload"
-    private static let onlineOnlyKey = "onlineOnly"
-    private static let releaseKey = "awaitingRelease"
 
     init() {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        queue = CaptureQueue(profile: support.appendingPathComponent("CaptureToDrive", isDirectory: true))
+        let profile = support.appendingPathComponent("CaptureToDrive", isDirectory: true)
+        queue = CaptureQueue(profile: profile)
+        pendingFolder = profile.appendingPathComponent("Pending", isDirectory: true)
         preferences = .standard
         autoUpload = preferences.object(forKey: Self.automaticKey) as? Bool ?? true
-        onlineOnly = preferences.bool(forKey: Self.onlineOnlyKey)
-        awaitingRelease = preferences.stringArray(forKey: Self.releaseKey) ?? []
-        target = preferences.data(forKey: Self.targetKey).flatMap {
+        let savedTarget = preferences.data(forKey: Self.targetKey).flatMap {
             try? JSONDecoder().decode(DriveTarget.self, from: $0)
+        }
+        if let savedTarget, queue.permitsDestination(savedTarget) {
+            target = savedTarget
+        } else if preferences.object(forKey: Self.targetKey) != nil {
+            invalidSavedTarget = true
         }
     }
 
     var destinationLabel: String {
         if let target { return target.folder.path(percentEncoded: false) }
+        if invalidSavedTarget { return "保存的同步文件夹无法使用，请重新选择或自动查找。" }
         if multipleTargets { return "找到多个 Drive 账号，请选择要使用的同步文件夹。" }
         if firstCheck { return "正在查找 Drive 同步文件夹…" }
         return "打开 Google Drive 桌面版，或选择已有的同步文件夹。"
     }
+
+    var canRediscover: Bool { target != nil || invalidSavedTarget }
 
     var preview: CaptureImage? {
         if case let .image(image)? = selection?.content { return image }
@@ -79,6 +78,8 @@ final class CaptureModel: ObservableObject {
     }
 
     var canUpload: Bool { selection != nil && !currentQueued && !readingImage }
+
+    var canRetry: Bool { pending > 0 || queueStatus?.needsAttention == true }
 
     var uploadTitle: String { selectedFiles.isEmpty ? "上传这张截图" : "上传文件" }
 
@@ -157,7 +158,7 @@ final class CaptureModel: ObservableObject {
         do {
             let png = try await Task.detached(priority: .userInitiated) { try payload.encodedPNG() }.value
             let name = try await queue.enqueue(png)
-            if selection?.id == id { status = Status(title: "截图已保存在本机", detail: name) }
+            if selection?.id == id { status = Status(title: "截图已加入待上传队列", detail: name) }
             await refresh()
         } catch {
             guard selection?.id == id else { return }
@@ -168,16 +169,19 @@ final class CaptureModel: ObservableObject {
 
     private func saveFiles(_ urls: [URL], for id: UUID) async {
         let report = await queue.enqueue(files: urls)
-        if selection?.id == id, !report.saved.isEmpty {
-            status = Status(title: "文件已保存在本机", detail: report.saved.count == 1 ? report.saved[0] : "共 \(report.saved.count) 个文件。")
+        if selection?.id == id {
+            if report.failed.isEmpty {
+                status = Status(title: "文件已加入待上传队列",
+                                detail: report.saved.count == 1 ? report.saved[0] : "共 \(report.saved.count) 个文件。")
+            } else {
+                selection = Selection(content: .files(report.failed))
+                currentQueued = false
+                let hint = "请确认选择的是可读文件，并检查本机剩余空间。"
+                let detail = report.saved.isEmpty ? hint : "已保存 \(report.saved.count) 个。" + hint
+                status = Status(title: "\(report.failed.count) 个文件未能保存", detail: detail, needsAttention: true)
+            }
         }
         if !report.saved.isEmpty { await refresh() }
-        guard selection?.id == id, !report.failed.isEmpty else { return }
-        selection = Selection(content: .files(report.failed))
-        currentQueued = false
-        let hint = "请确认复制的是可读文件，并检查本机剩余空间。"
-        let detail = report.saved.isEmpty ? hint : "已保存 \(report.saved.count) 个。" + hint
-        status = Status(title: "\(report.failed.count) 个文件未能保存", detail: detail, needsAttention: true)
     }
 
     func chooseFolder() {
@@ -190,8 +194,24 @@ final class CaptureModel: ObservableObject {
         picker.directoryURL = target?.root
         guard picker.runModal() == .OK, let folder = picker.url else { return }
 
-        select(DriveTarget(root: folder, useArchiveSubfolder: false))
+        let destination = DriveTarget(root: folder, useArchiveSubfolder: false)
+        guard queue.permitsDestination(destination) else {
+            status = Status(title: "同步文件夹无法使用", detail: "请选择应用数据目录之外的文件夹。", needsAttention: true)
+            return
+        }
+        select(destination)
         status = Status(title: "同步文件夹已设置")
+        Task { await refresh() }
+    }
+
+    func rediscoverFolder() {
+        preferences.removeObject(forKey: Self.targetKey)
+        target = nil
+        targetAvailable = false
+        multipleTargets = false
+        firstCheck = true
+        invalidSavedTarget = false
+        queueStatus = nil
         Task { await refresh() }
     }
 
@@ -216,7 +236,7 @@ final class CaptureModel: ObservableObject {
     }
 
     private func refreshOnce() async {
-        if target == nil {
+        if target == nil, !invalidSavedTarget {
             let candidates = await Task.detached(priority: .utility) { DriveDiscovery.find() }.value
             if target == nil {
                 multipleTargets = candidates.count > 1
@@ -229,40 +249,50 @@ final class CaptureModel: ObservableObject {
             let active = target
             let report = try await queue.submit(to: active)
             pending = report.remaining
-            if active == target { targetAvailable = report.available }
-            describe(report)
-            if onlineOnly { awaitingRelease += report.submitted }
-            if let active, !awaitingRelease.isEmpty {
-                let names = awaitingRelease
-                let waiting = await Task.detached(priority: .utility) {
-                    LocalCopy.release(names, in: active.folder)
-                }.value
-                if onlineOnly { awaitingRelease = waiting + awaitingRelease.filter { !names.contains($0) } }
+            if active == target {
+                targetAvailable = report.available
+                describe(report)
             }
         } catch {
-            status = Status(title: "暂时无法读取待上传队列", detail: "请在本机空间恢复后重试。", needsAttention: true)
+            queueStatus = Status(title: "暂时无法读取待上传队列",
+                                 detail: "请检查待上传目录是否存在并可读取。", needsAttention: true)
         }
     }
 
     private func describe(_ result: SyncResult) {
+        let unreadable = result.unreadable > 0 ? "有 \(result.unreadable) 个队列项目无法读取，请打开待上传目录检查。" : nil
         switch result.problem {
+        case .invalidDestination:
+            queueStatus = Status(title: "同步文件夹无法使用",
+                                 detail: "请选择应用数据目录之外的文件夹，并确认自动归档目录是普通文件夹。" + (unreadable ?? ""),
+                                 needsAttention: true)
         case .nameConflict:
-            status = Status(title: "仍有项目待上传", detail: "同步文件夹里有内容不同的同名文件。请选择其他同步文件夹后重试。", needsAttention: true)
+            queueStatus = Status(title: "仍有 \(result.remaining) 个项目待上传",
+                                 detail: "同步文件夹存在同名冲突。移走冲突文件或更改同步文件夹后重试。" + (unreadable ?? ""),
+                                 needsAttention: true)
         case .writeFailed:
-            status = Status(title: "仍有项目待上传", detail: "暂时无法写入同步文件夹。请检查 Google Drive 后重试。", needsAttention: true)
+            queueStatus = Status(title: "仍有 \(result.remaining) 个项目待上传",
+                                 detail: "暂时无法完成队列写入。请检查同步文件夹和本机队列后重试。" + (unreadable ?? ""),
+                                 needsAttention: true)
+        case nil where result.unreadable > 0:
+            queueStatus = Status(title: "有项目留在待上传目录", detail: unreadable, needsAttention: true)
         case nil where !result.submitted.isEmpty:
             let detail = result.submitted.count == 1 ? result.submitted[0] : "已提交 \(result.submitted.count) 个项目。"
-            status = Status(title: onlineOnly ? "已写入 Drive，上传后不在本机保留" : "已写入 Drive 同步文件夹", detail: detail)
+            queueStatus = Status(title: "已写入同步文件夹", detail: detail)
         case nil where result.remaining > 0:
             let detail = target == nil ? "选择 Google Drive 同步文件夹后会自动继续。" : "同步文件夹恢复后会自动继续。"
-            status = Status(title: "已保存在本机，等待上传", detail: detail, needsAttention: true)
+            queueStatus = Status(title: "已保存在本机，等待上传", detail: detail, needsAttention: true)
         case nil:
-            break
+            if queueStatus?.needsAttention == true { queueStatus = nil }
         }
     }
 
     private func select(_ destination: DriveTarget) {
+        guard target != destination else { return }
         target = destination
+        invalidSavedTarget = false
+        targetAvailable = false
+        queueStatus = nil
         if let encoded = try? JSONEncoder().encode(destination) {
             preferences.set(encoded, forKey: Self.targetKey)
         }
@@ -284,5 +314,17 @@ final class CaptureModel: ObservableObject {
         guard let target else { return }
         let folder = FileManager.default.fileExists(atPath: target.folder.path) ? target.folder : target.root
         NSWorkspace.shared.open(folder)
+    }
+
+    func openPendingFolder() {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: pendingFolder.path, isDirectory: &isDirectory),
+              isDirectory.boolValue else {
+            status = Status(title: "待上传目录不可用", detail: pendingFolder.path, needsAttention: true)
+            return
+        }
+        if !NSWorkspace.shared.open(pendingFolder) {
+            status = Status(title: "无法打开待上传目录", detail: pendingFolder.path, needsAttention: true)
+        }
     }
 }

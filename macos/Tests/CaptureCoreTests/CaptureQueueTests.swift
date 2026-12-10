@@ -32,15 +32,6 @@ final class CaptureQueueTests: XCTestCase {
         XCTAssertEqual(second.remaining, 0)
     }
 
-    func testReleaseLeavesFilesOutsideASyncFolderAlone() throws {
-        let folder = try temporaryFolder()
-        let file = folder.appendingPathComponent("Screenshot-test.png")
-        try Data([0x89, 0x50]).write(to: file)
-
-        XCTAssertEqual(LocalCopy.release(["Screenshot-test.png", "missing.png"], in: folder), [])
-        XCTAssertEqual(try Data(contentsOf: file), Data([0x89, 0x50]))
-    }
-
     func testRetryNeverOverwritesADifferentExistingFile() async throws {
         let root = try temporaryFolder()
         let output = root.appendingPathComponent("Destination")
@@ -109,6 +100,113 @@ final class CaptureQueueTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: existing), Data([1]))
         XCTAssertEqual(try Data(contentsOf: output.appendingPathComponent(name)), Data([2]))
         XCTAssertEqual(submitted.remaining, 0)
+    }
+
+    func testInvalidAndConflictingQueueEntriesDoNotBlockOtherSubmissions() async throws {
+        let root = try temporaryFolder()
+        let profile = root.appendingPathComponent("Profile")
+        let pending = profile.appendingPathComponent("Pending")
+        let output = root.appendingPathComponent("Drive")
+        let bad = pending.appendingPathComponent("File-2000-01-01_000000-broken")
+        let conflict = "Screenshot-2000-01-01_000001-conflict.png"
+        let valid = "Screenshot-2000-01-01_000002-valid.png"
+        try FileManager.default.createDirectory(at: bad, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+        try Data([1]).write(to: pending.appendingPathComponent(conflict))
+        try Data([2]).write(to: output.appendingPathComponent(conflict))
+        try Data([3]).write(to: pending.appendingPathComponent(valid))
+
+        let queue = CaptureQueue(profile: profile)
+        let report = try await queue.submit(to: DriveTarget(root: output, useArchiveSubfolder: false))
+
+        XCTAssertEqual(report.submitted, [valid])
+        XCTAssertEqual(report.remaining, 2)
+        XCTAssertEqual(report.unreadable, 1)
+        XCTAssertEqual(report.problem, .nameConflict)
+        XCTAssertEqual(try Data(contentsOf: output.appendingPathComponent(conflict)), Data([2]))
+        XCTAssertEqual(try Data(contentsOf: pending.appendingPathComponent(conflict)), Data([1]))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: bad.path))
+        XCTAssertEqual(try Data(contentsOf: output.appendingPathComponent(valid)), Data([3]))
+    }
+
+    func testApplicationDataCannotBeChosenAsADestination() async throws {
+        let root = try temporaryFolder()
+        let profile = root.appendingPathComponent("Profile")
+        let queue = CaptureQueue(profile: profile)
+        let png = Data([1, 2, 3])
+        let name = try await queue.enqueue(png)
+        let pending = profile.appendingPathComponent("Pending")
+        let alias = root.appendingPathComponent("Alias")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: pending)
+
+        for path in [profile, pending, alias] {
+            let report = try await queue.submit(to: DriveTarget(root: path, useArchiveSubfolder: false))
+            XCTAssertEqual(report.problem, .invalidDestination)
+            XCTAssertEqual(report.remaining, 1)
+            XCTAssertFalse(report.available)
+        }
+        XCTAssertEqual(try Data(contentsOf: pending.appendingPathComponent(name)), png)
+    }
+
+    func testDestinationLinkToQueuedScreenshotIsNotAnExistingCopy() async throws {
+        let root = try temporaryFolder()
+        let profile = root.appendingPathComponent("Profile")
+        let output = root.appendingPathComponent("Drive")
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+        let queue = CaptureQueue(profile: profile)
+        let png = Data([1, 2, 3])
+        let name = try await queue.enqueue(png)
+        let staged = profile.appendingPathComponent("Pending").appendingPathComponent(name)
+        try FileManager.default.createSymbolicLink(at: output.appendingPathComponent(name), withDestinationURL: staged)
+
+        let report = try await queue.submit(to: DriveTarget(root: output, useArchiveSubfolder: false))
+        XCTAssertEqual(report.problem, .nameConflict)
+        XCTAssertEqual(report.remaining, 1)
+        XCTAssertEqual(try Data(contentsOf: staged), png)
+    }
+
+    func testRetryRecognizesPreviouslyPublishedSuffixedCopy() async throws {
+        let root = try temporaryFolder()
+        let profile = root.appendingPathComponent("Profile")
+        let output = root.appendingPathComponent("Drive")
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+        let source = root.appendingPathComponent("notes.txt")
+        let bytes = Data([1, 2, 3])
+        try bytes.write(to: source)
+        let queue = CaptureQueue(profile: profile)
+        let enqueued = await queue.enqueue(files: [source])
+        XCTAssertTrue(enqueued.failed.isEmpty)
+        let entries = try FileManager.default.contentsOfDirectory(atPath: profile.appendingPathComponent("Pending").path)
+        let first = try XCTUnwrap(entries.first)
+        let published = "notes (\(first.suffix(12))).txt"
+        try bytes.write(to: output.appendingPathComponent(published))
+
+        let report = try await queue.submit(to: DriveTarget(root: output, useArchiveSubfolder: false))
+        XCTAssertEqual(report.submitted, [published])
+        XCTAssertEqual(report.remaining, 0)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: output.path), [published])
+    }
+
+    func testAutomaticArchiveDirectoryRejectsAnExistingSymlink() async throws {
+        let root = try temporaryFolder()
+        let drive = root.appendingPathComponent("My Drive")
+        let external = root.appendingPathComponent("Other Folder")
+        for folder in [drive, external] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        }
+        let target = DriveTarget(root: drive, useArchiveSubfolder: true)
+        try FileManager.default.createSymbolicLink(at: target.folder, withDestinationURL: external)
+        let profile = root.appendingPathComponent("Profile")
+        let queue = CaptureQueue(profile: profile)
+        let bytes = Data([1, 2, 3])
+        let name = try await queue.enqueue(bytes)
+
+        let report = try await queue.submit(to: target)
+
+        XCTAssertEqual(report.problem, .invalidDestination)
+        XCTAssertEqual(report.remaining, 1)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: external.path).isEmpty)
+        XCTAssertEqual(try Data(contentsOf: profile.appendingPathComponent("Pending").appendingPathComponent(name)), bytes)
     }
 
     func testDiscoveryFindsFileProviderAndLegacyMounts() throws {

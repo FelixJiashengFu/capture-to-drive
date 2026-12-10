@@ -1,20 +1,29 @@
+using System.ComponentModel;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
-using System.Windows.Media.Imaging;
+using Microsoft.Win32.SafeHandles;
 
 namespace CaptureToDrive;
 
 internal sealed record CaptureSettings(DriveTarget? Target = null, bool AutoUpload = true);
 
-internal sealed record SyncResult(int Remaining, IReadOnlyList<string> Submitted, string? Error = null);
+internal sealed record SyncResult(int Remaining, IReadOnlyList<string> Submitted, string? Error = null,
+    bool TargetAvailable = false);
 internal sealed record EnqueueResult(IReadOnlyList<string> Saved, IReadOnlyList<string> Failed);
 
 internal sealed class CaptureStore(string profile)
 {
     private readonly string _settingsPath = Path.Combine(profile, "settings.json");
-    private readonly string _pendingFolder = Path.Combine(profile, "Pending");
+    public string PendingFolder { get; } = Path.Combine(profile, "Pending");
+
+    private const string InternalDestinationMessage =
+        "请选择应用数据目录之外的同步文件夹，避免归档文件写回本机队列。";
+    private const string WriteError =
+        "暂时无法读取或写入部分待上传项目。请检查本机文件和同步文件夹的权限。";
 
     private sealed record PendingItem(string Entry, string Source, string Name)
     {
@@ -46,28 +55,36 @@ internal sealed class CaptureStore(string profile)
 
         var settings = JsonSerializer.Deserialize<CaptureSettings>(File.ReadAllText(_settingsPath))
             ?? throw new JsonException("The settings file is empty.");
-        if (settings.Target is { } target && (string.IsNullOrWhiteSpace(target.Root)
-            || !Path.IsPathFullyQualified(target.Root)))
-            throw new JsonException("The sync folder path is invalid.");
+        if (settings.Target is { } target)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(target.Root) || !Path.IsPathFullyQualified(target.Root))
+                    throw new JsonException("The sync folder path is invalid.");
+                settings = settings with { Target = target with { Root = Path.GetFullPath(target.Root) } };
+            }
+            catch (Exception exception) when (exception is ArgumentException or NotSupportedException)
+            {
+                throw new JsonException("The sync folder path is invalid.", exception);
+            }
+        }
         return settings;
     }
 
     public void SaveSettings(CaptureSettings settings)
     {
+        if (settings.Target is { } target && GetDestinationError(target) is { } error)
+            throw new InvalidOperationException(error);
+
         Directory.CreateDirectory(profile);
         WriteFile(_settingsPath, file => JsonSerializer.Serialize(file, settings), overwrite: true);
     }
 
-    public string Enqueue(BitmapSource image)
+    public string EnqueueScreenshot(Action<Stream> writePng)
     {
-        Directory.CreateDirectory(_pendingFolder);
+        Directory.CreateDirectory(PendingFolder);
         string fileName = $"Screenshot-{NewIdentifier()}.png";
-        WriteFile(Path.Combine(_pendingFolder, fileName), file =>
-        {
-            var encoder = new PngBitmapEncoder();
-            encoder.Frames.Add(BitmapFrame.Create(image));
-            encoder.Save(file);
-        }, overwrite: false);
+        WriteFile(Path.Combine(PendingFolder, fileName), writePng, overwrite: false);
         return fileName;
     }
 
@@ -92,23 +109,21 @@ internal sealed class CaptureStore(string profile)
         if (!Path.IsPathFullyQualified(source) || !File.Exists(source))
             throw new FileNotFoundException("The clipboard entry is not a readable file.");
         string name = Path.GetFileName(source);
-        Directory.CreateDirectory(_pendingFolder);
-        string staging = Path.Combine(_pendingFolder, $".CaptureToDrive-{Guid.NewGuid():N}.tmp");
+        if (!IsFileName(name))
+            throw new IOException("The clipboard file name cannot be used at the destination.");
+
+        Directory.CreateDirectory(PendingFolder);
+        string staging = Path.Combine(PendingFolder, $".CaptureToDrive-{Guid.NewGuid():N}.tmp");
         Directory.CreateDirectory(staging);
         try
         {
             WriteFile(Path.Combine(staging, "payload"), file => CopyFileTo(source, file), overwrite: false);
             File.WriteAllText(Path.Combine(staging, "name"), name);
-            Directory.Move(staging, Path.Combine(_pendingFolder, $"File-{NewIdentifier()}"));
+            Directory.Move(staging, Path.Combine(PendingFolder, $"File-{NewIdentifier()}"));
         }
         finally
         {
-            if (Directory.Exists(staging))
-            {
-                try { Directory.Delete(staging, recursive: true); }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
-            }
+            DeleteDirectoryIfPresent(staging);
         }
         return name;
     }
@@ -121,73 +136,256 @@ internal sealed class CaptureStore(string profile)
 
     public SyncResult SubmitPending(DriveTarget? target)
     {
-        PendingItem[] pending = ReadPendingItems();
-        if (target is null || pending.Length == 0)
-            return new SyncResult(pending.Length, []);
-
+        (PendingItem[] pending, int invalid) = ReadPendingItems();
+        int total = pending.Length + invalid;
         List<string> submitted = [];
+        List<string> errors = [];
+        bool targetAvailable = false;
+        if (invalid > 0)
+            errors.Add($"有 {invalid} 个队列项目缺少内容或无法读取，仍保留在本机队列中。");
+
+        SyncResult Report() => new(total - submitted.Count, submitted,
+            errors.Count == 0 ? null : string.Join(" ", errors), targetAvailable);
+
+        if (target is null)
+            return Report();
+
+        string folder;
         try
         {
             if (!target.IsAvailable)
-                return new SyncResult(pending.Length, [], "Drive 同步文件夹暂时不可用，文件已保留在本机。");
-
-            string folder = target.Folder;
-            if (target.UseArchiveSubfolder)
-                Directory.CreateDirectory(folder);
-
-            foreach (PendingItem item in pending)
             {
-                string destination = Path.Combine(folder, item.Name);
-                if (item.IsCopiedFile && Path.Exists(destination) && !HaveSameContent(item.Source, destination))
-                    destination = Path.Combine(folder, item.CollisionName());
-
-                if (Path.Exists(destination))
-                {
-                    if (!HaveSameContent(item.Source, destination))
-                        return new SyncResult(pending.Length - submitted.Count, submitted,
-                            "同步文件夹里有内容不同的同名文件，请调整保存位置后重试。");
-                }
-                else
-                {
-                    WriteFile(destination, file => CopyFileTo(item.Source, file), overwrite: false);
-                }
-
-                if (item.IsCopiedFile)
-                    Directory.Delete(item.Entry, recursive: true);
-                else
-                    File.Delete(item.Entry);
-                submitted.Add(Path.GetFileName(destination));
+                if (total > 0)
+                    errors.Add("Drive 同步文件夹暂时不可用，文件已保留在本机。");
+                return Report();
             }
 
-            return new SyncResult(0, submitted);
+            folder = target.Folder;
+            if (GetDestinationError(target) is { } error)
+            {
+                errors.Add(error);
+                return Report();
+            }
+            targetAvailable = true;
+            if (pending.Length == 0)
+                return Report();
+
+            if (target.UseArchiveSubfolder)
+                CreateArchiveFolder(folder);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return new SyncResult(pending.Length - submitted.Count, submitted,
-                "暂时无法写入同步文件夹。请检查 Google Drive 或选择其他同步文件夹。");
+            errors.Add(WriteError);
+            return Report();
+        }
+
+        int conflicts = 0;
+        bool hadWriteError = false;
+        foreach (PendingItem item in pending)
+        {
+            try
+            {
+                string? destination = PublishItem(item, folder);
+                if (destination is null)
+                {
+                    conflicts++;
+                    continue;
+                }
+
+                if (item.IsCopiedFile)
+                {
+                    // Retire the entry atomically so a failed cleanup cannot break the next retry.
+                    string retired = Path.Combine(PendingFolder, $".CaptureToDrive-{Guid.NewGuid():N}.done");
+                    Directory.Move(item.Entry, retired);
+                    DeleteDirectoryIfPresent(retired);
+                }
+                else
+                {
+                    File.Delete(item.Entry);
+                }
+                submitted.Add(Path.GetFileName(destination));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                hadWriteError = true;
+            }
+        }
+
+        if (conflicts > 0)
+            errors.Add($"有 {conflicts} 个项目遇到无法复用的同名文件，仍保留在本机队列中。");
+        if (hadWriteError)
+            errors.Add(WriteError);
+        return Report();
+    }
+
+    private static string? PublishItem(PendingItem item, string folder)
+    {
+        string destination = Path.Combine(folder, item.Name);
+        string? alternate = item.IsCopiedFile ? Path.Combine(folder, item.CollisionName()) : null;
+        if (alternate is not null && HaveSameContent(item.Source, alternate))
+            return alternate;
+        if (Path.Exists(destination))
+        {
+            if (HaveSameContent(item.Source, destination))
+                return destination;
+            if (alternate is null || Path.Exists(alternate))
+                return null;
+            destination = alternate;
+        }
+
+        WriteFile(destination, file => CopyFileTo(item.Source, file), overwrite: false);
+        return destination;
+    }
+
+    private (PendingItem[] Items, int Invalid) ReadPendingItems()
+    {
+        if (!Directory.Exists(PendingFolder))
+            return ([], 0);
+
+        int invalid = 0;
+        List<PendingItem> pending = [];
+        foreach (string screenshot in Directory.EnumerateFiles(PendingFolder, "Screenshot-*.png"))
+        {
+            try
+            {
+                if (new FileInfo(screenshot).LinkTarget is null)
+                {
+                    pending.Add(new PendingItem(screenshot, screenshot, Path.GetFileName(screenshot)));
+                    continue;
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+            invalid++;
+        }
+
+        foreach (string entry in Directory.EnumerateDirectories(PendingFolder, "File-*"))
+        {
+            try
+            {
+                string key = Path.GetFileName(entry);
+                string source = Path.Combine(entry, "payload");
+                var nameFile = new FileInfo(Path.Combine(entry, "name"));
+                if (key.Length >= 18 && new DirectoryInfo(entry).LinkTarget is null
+                    && File.Exists(source) && new FileInfo(source).LinkTarget is null
+                    && nameFile.Exists && nameFile.LinkTarget is null && nameFile.Length <= 1024)
+                {
+                    string name = File.ReadAllText(nameFile.FullName);
+                    if (IsFileName(name))
+                    {
+                        pending.Add(new PendingItem(entry, source, name));
+                        continue;
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+            invalid++;
+        }
+        return (pending.OrderBy(item => item.OrderKey, StringComparer.Ordinal).ToArray(), invalid);
+    }
+
+    private static bool IsFileName(string name)
+    {
+        if (string.IsNullOrEmpty(name) || name.Length > 255 || name.EndsWith(' ') || name.EndsWith('.')
+            || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            return false;
+
+        string stem = name.Split('.', 2)[0].TrimEnd(' ').ToUpperInvariant();
+        return stem is not ("CON" or "PRN" or "AUX" or "NUL")
+            && !(stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal)
+                || stem.StartsWith("LPT", StringComparison.Ordinal)) && "123456789¹²³".Contains(stem[3]));
+    }
+
+    public string? GetDestinationError(DriveTarget target) =>
+        IsInternalDestination(target.Folder) ? InternalDestinationMessage : null;
+
+    private bool IsInternalDestination(string path)
+    {
+        if (IsWithin(Path.TrimEndingDirectorySeparator(Path.GetFullPath(profile)),
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(path))))
+            return true;
+
+        string folder = ResolveFolder(path);
+        return IsWithin(ResolveFolder(profile), folder) || IsWithin(ResolveFolder(PendingFolder), folder);
+    }
+
+    private static bool IsWithin(string parent, string path) =>
+        path.Equals(parent, StringComparison.OrdinalIgnoreCase)
+        || path.StartsWith(Path.EndsInDirectorySeparator(parent) ? parent : parent + Path.DirectorySeparatorChar,
+            StringComparison.OrdinalIgnoreCase);
+
+    private static string ResolveFolder(string path)
+    {
+        var folder = new DirectoryInfo(Path.GetFullPath(path));
+        if (folder.Parent is not { } parent)
+            return NativeFolderPath(folder.FullName) ?? folder.FullName;
+
+        if (NativeFolderPath(folder.FullName) is { } native)
+            return native;
+
+        var resolved = new DirectoryInfo(Path.Combine(ResolveFolder(parent.FullName), folder.Name));
+        return resolved.Exists && resolved.ResolveLinkTarget(returnFinalTarget: true)?.FullName is { } target
+            ? Path.TrimEndingDirectorySeparator(target)
+            : resolved.FullName;
+    }
+
+    private static string? NativeFolderPath(string path)
+    {
+        if (!OperatingSystem.IsWindows())
+            return null;
+
+        // A directory handle resolves junctions, symbolic links and mapped drive aliases.
+        const uint backupSemantics = 0x02000000;
+        using SafeFileHandle handle = CreateFileW(path, 0, FileShare.ReadWrite | FileShare.Delete,
+            IntPtr.Zero, FileMode.Open, backupSemantics, IntPtr.Zero);
+        if (handle.IsInvalid)
+            return null;
+
+        uint length = GetFinalPathNameByHandleW(handle, null, 0, 0);
+        if (length == 0)
+            return null;
+        var result = new StringBuilder(checked((int)length));
+        uint written = GetFinalPathNameByHandleW(handle, result, length, 0);
+        if (written == 0 || written >= length)
+            return null;
+
+        string final = result.ToString();
+        if (final.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
+            final = @"\\" + final[8..];
+        else if (final.StartsWith(@"\\?\", StringComparison.Ordinal) && final.Length >= 7 && final[5] == ':')
+            final = final[4..];
+        return Path.TrimEndingDirectorySeparator(final);
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern SafeFileHandle CreateFileW(string path, uint access, FileShare share,
+        IntPtr security, FileMode creation, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern uint GetFinalPathNameByHandleW(SafeFileHandle handle, StringBuilder? path, uint length, uint flags);
+
+    private static void CreateArchiveFolder(string folder)
+    {
+        if (Directory.Exists(folder))
+            return;
+
+        // Create only the archive child. The volume or My Drive folder might have disappeared.
+        if (!CreateDirectoryW(folder, IntPtr.Zero))
+        {
+            var error = new Win32Exception(Marshal.GetLastPInvokeError());
+            if (!Directory.Exists(folder))
+                throw new IOException(error.Message, error);
         }
     }
 
-    private PendingItem[] ReadPendingItems()
-    {
-        if (!Directory.Exists(_pendingFolder))
-            return [];
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateDirectoryW(string folder, IntPtr securityAttributes);
 
-        List<PendingItem> pending = Directory.EnumerateFiles(_pendingFolder, "Screenshot-*.png")
-            .Select(path => new PendingItem(path, path, Path.GetFileName(path))).ToList();
-        foreach (string entry in Directory.EnumerateDirectories(_pendingFolder, "File-*"))
-        {
-            string key = Path.GetFileName(entry);
-            if (key.Length < 18)
-                continue;
-            string source = Path.Combine(entry, "payload");
-            string name = File.ReadAllText(Path.Combine(entry, "name"));
-            if (string.IsNullOrEmpty(name) || name is "." or ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
-                || !File.Exists(source))
-                throw new IOException("The pending file entry is invalid.");
-            pending.Add(new PendingItem(entry, source, name));
-        }
-        return pending.OrderBy(item => item.OrderKey, StringComparer.Ordinal).ToArray();
+    private static void DeleteDirectoryIfPresent(string path)
+    {
+        try { Directory.Delete(path, recursive: true); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     private static void CopyFileTo(string source, FileStream destination)
@@ -217,7 +415,7 @@ internal sealed class CaptureStore(string profile)
 
     private static bool HaveSameContent(string source, string destination)
     {
-        if (Directory.Exists(destination))
+        if (!File.Exists(destination) || new FileInfo(destination).LinkTarget is not null)
             return false;
         using FileStream local = File.OpenRead(source);
         using FileStream saved = File.OpenRead(destination);

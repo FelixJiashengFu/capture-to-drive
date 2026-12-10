@@ -3,24 +3,12 @@ import SwiftUI
 @MainActor
 struct UploadModeControls: View {
     @ObservedObject var model: CaptureModel
-
-    var body: some View {
-        VStack(spacing: 8) {
-            UploadToggle(title: "导入后自动上传", isOn: $model.autoUpload)
-            UploadToggle(title: "不在本机保留", isOn: $model.onlineOnly)
-                .help("Google Drive 上传完成后，把截图设为“仅在线”，不占这台电脑的空间。")
-        }
-    }
-}
-
-private struct UploadToggle: View {
-    let title: LocalizedStringKey
-    @Binding var isOn: Bool
+    private let title: LocalizedStringKey = "导入后自动上传"
 
     var body: some View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
-            Toggle(title, isOn: $isOn).toggleStyle(GlassUploadToggleStyle())
+            Toggle(title, isOn: $model.autoUpload).toggleStyle(GlassUploadToggleStyle())
         } else {
             systemToggle
         }
@@ -33,7 +21,7 @@ private struct UploadToggle: View {
         HStack(spacing: 12) {
             Text(title).accessibilityHidden(true)
             Spacer(minLength: 0)
-            Toggle(title, isOn: $isOn)
+            Toggle(title, isOn: $model.autoUpload)
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .tint(.green)
