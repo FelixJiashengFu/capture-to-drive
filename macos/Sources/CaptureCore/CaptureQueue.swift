@@ -239,21 +239,21 @@ public actor CaptureQueue {
 
     private nonisolated func isInsideProfile(_ folder: URL) -> Bool {
         let files = FileManager.default
-        let root = profile.resolvingSymlinksInPath().standardizedFileURL
-        let rootAttributes = try? files.attributesOfItem(atPath: root.path)
-        var current = folder.resolvingSymlinksInPath().standardizedFileURL
-        while true {
-            if current.path == root.path { return true }
+        let profilePath = profile.resolvingSymlinksInPath().standardizedFileURL.path
+        let rootAttributes = try? files.attributesOfItem(atPath: profilePath)
+        var components = folder.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+        while !components.isEmpty {
+            let path = NSString.path(withComponents: components)
+            if path == profilePath { return true }
             // Filesystem identity also recognizes aliases on case-insensitive volumes.
             if let device = rootAttributes?[.systemNumber] as? NSNumber,
                let inode = rootAttributes?[.systemFileNumber] as? NSNumber,
-               let attributes = try? files.attributesOfItem(atPath: current.path),
+               let attributes = try? files.attributesOfItem(atPath: path),
                attributes[.systemNumber] as? NSNumber == device,
                attributes[.systemFileNumber] as? NSNumber == inode { return true }
-            let parent = current.deletingLastPathComponent()
-            if parent.path == current.path || parent.path.isEmpty { return false }
-            current = parent
+            components.removeLast()
         }
+        return false
     }
 
     private func writeCompleteItem(to destination: URL, prepare: (URL) throws -> Void) throws {

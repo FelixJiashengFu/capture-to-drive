@@ -140,10 +140,17 @@ final class CaptureQueueTests: XCTestCase {
         try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: pending)
 
         for path in [profile, pending, alias] {
-            let report = try await queue.submit(to: DriveTarget(root: path, useArchiveSubfolder: false))
+            let target = DriveTarget(root: path, useArchiveSubfolder: false)
+            XCTAssertFalse(queue.permitsDestination(target))
+            let report = try await queue.submit(to: target)
             XCTAssertEqual(report.problem, .invalidDestination)
             XCTAssertEqual(report.remaining, 1)
             XCTAssertFalse(report.available)
+        }
+        let sibling = root.appendingPathComponent("ProfileBackup")
+        try FileManager.default.createDirectory(at: sibling, withIntermediateDirectories: false)
+        for path in [root, sibling] {
+            XCTAssertTrue(queue.permitsDestination(DriveTarget(root: path, useArchiveSubfolder: false)))
         }
         XCTAssertEqual(try Data(contentsOf: pending.appendingPathComponent(name)), png)
     }
