@@ -1,21 +1,31 @@
-# 截图归档
+# 截图归档 · Windows 指南
 
-Windows 截图和文件归档工具。双击 `CaptureToDrive.exe` 打开。成品内含运行时，支持 Windows x64。
+发布页的 `CaptureToDrive.exe` 是 Windows x64 自包含程序。它从剪贴板接收截图和文件，写入指定目录。目标在 Google Drive 中时，已登录的 Google Drive 桌面版继续完成云端同步。 [下载](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest) · [主文档](../../README.md)
 
-1. 启动 Google Drive 桌面版，确认目标账号已经登录。
-2. 按 `Win + Shift + S` 截图，或在文件资源管理器中选中一个或多个文件并复制。
-3. 回到「截图归档」按 `Ctrl + V`。截图以原始分辨率保存为 PNG，复制的文件保留原格式和内容。自动检测到一个 Drive 盘时，保存到「我的云端硬盘」里的「截图归档」。也可以选择已有的 Drive 同步文件夹。
+## 日常操作
 
-「粘贴后自动上传」默认开启。关闭后，先确认预览，再点「上传文件」或「上传这张截图」。Google Drive 桌面版负责将同步文件夹里的文件上传到云端，可在 Drive 网页版用文件名查找。
+1. 在 Google Drive 桌面版确认账号和目标路径。打开归档工具，在右侧确认目标。
+2. 按 `Win + Shift + S` 截图，或在文件资源管理器使用「复制」复制文件。切回归档工具按 `Ctrl + V`。
+3. 默认自动提交。需要先预览时关闭「粘贴后自动上传」，检查文件名或分辨率后点上传按钮。
+4. 使用「打开同步文件夹」检查本机目标。要确认云端副本，等 Google Drive 桌面版同步完成，再到网页端查找。
 
-同步文件夹不可用时，已提交的项目先保存在 `%LOCALAPPDATA%\CaptureToDrive\Pending`。同步文件夹恢复后，工具会在运行期间或再次启动时重试。设置保存在同一应用数据目录中。
+最小化或关闭窗口时，应用继续留在任务栏右下方的托盘中。图标也可能在「^」展开菜单里。双击图标或右键选择「打开截图归档」恢复窗口。右键选择「退出截图归档」结束应用。
 
-最小化或关闭窗口会收进右下角系统托盘，队列会继续处理文件。双击托盘图标恢复窗口，右键选择「退出截图归档」结束应用。图标也可能在任务栏的「^」里。
+## 哪些目录会被识别
 
-## 从源码构建
+自动发现检查已就绪的固定卷或 RAM 卷。卷标须包含 `Google Drive`、`Google 云端硬盘`、`Google 雲端硬碟`、`Google ドライブ` 或 `Google 드라이브`，并能找到受支持的「我的云端硬盘」目录。只有一个候选时自动选用，归档时在其下创建 `截图归档`。
 
-安装 .NET 10 SDK。在源码目录打开终端运行以下命令，成品位于 `release`。
+镜像模式、卷标变化和多个账号时，使用「选择同步文件夹」直接指定目标。手动选择的目录会直接接收文件。改目录前先确认队列中的项目都允许写进新位置。
+
+## 本机恢复和测试
+
+队列位于 `%LOCALAPPDATA%\CaptureToDrive\Pending`。设置位于 `%LOCALAPPDATA%\CaptureToDrive\settings.json`。如果设置损坏，重新选择正确的同步文件夹。若需恢复某个文件，可点「打开本机待上传文件夹」查看，操作前先复制备份。普通文件条目的 `payload` 存放文件内容，`name` 记录原名。完整退出后再处理受到损坏的条目。 [恢复步骤](../../README.md#从待处理目录取回文件)
+
+安装 .NET 10 SDK 后，在仓库根目录打开 PowerShell 执行以下命令。烟雾测试使用桌面会话的剪贴板，开始前请保存剪贴板里需要保留的内容。
 
 ```powershell
-dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -o release
+dotnet run --project windows/CaptureToDrive.SmokeTests -c Release
+dotnet publish windows/CaptureToDrive/CaptureToDrive.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -o dist/windows
 ```
+
+发布产物为 `dist/windows/CaptureToDrive.exe`。更多手动场景见 [桌面验证指南](../../docs/verification.md)。

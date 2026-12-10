@@ -11,7 +11,8 @@ internal sealed record DriveTarget(string Root, bool UseArchiveSubfolder)
 
     [JsonIgnore]
     public bool IsAvailable => Directory.Exists(Root) && (!UseArchiveSubfolder
-        || DriveDesktop.IsGoogleVolume(new DriveInfo(Path.GetPathRoot(Root)!)));
+        || (Path.GetPathRoot(Root) is { Length: 3 } drive && drive[1] == ':'
+            && DriveDesktop.IsGoogleVolume(new DriveInfo(drive))));
 }
 
 internal static class DriveDesktop

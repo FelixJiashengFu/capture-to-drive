@@ -86,7 +86,7 @@ struct CaptureView: View {
                             .background(green.opacity(0.13), in: RoundedRectangle(cornerRadius: 9))
                             .accessibilityHidden(true)
                         Text("粘贴截图或文件").font(.title3.weight(.semibold))
-                        Text("截图或从 Finder 复制文件，再回到这里粘贴。")
+                        Text("截图或从 Finder 复制文件后粘贴，也可以拖入一张图片。")
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                     }
@@ -94,6 +94,10 @@ struct CaptureView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .dropDestination(for: URL.self, action: { urls, _ in
+                model.importImageFiles(urls)
+            })
 
             HStack(spacing: 10) {
                 Button("粘贴截图或文件", action: model.paste)
@@ -105,6 +109,8 @@ struct CaptureView: View {
                 Text("⌘V")
                     .font(.system(.callout, design: .monospaced))
                     .foregroundStyle(.secondary)
+                Button("选择图片…", action: model.chooseImage)
+                    .disabled(model.readingImage)
             }
         }
         .padding(16)
@@ -116,7 +122,7 @@ struct CaptureView: View {
             HStack {
                 Text("Google Drive").font(.headline)
                 Spacer()
-                Text(model.firstCheck ? "检测中" : (model.targetAvailable ? "可用" : "待连接"))
+                Text(model.firstCheck ? "检测中" : (model.targetAvailable ? "路径可用" : "待连接"))
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 4)
@@ -129,6 +135,9 @@ struct CaptureView: View {
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
             Button(model.target == nil ? "选择同步文件夹" : "更改同步文件夹", action: model.chooseFolder)
+            if model.canRediscover {
+                Button("重新自动查找", action: model.rediscoverFolder)
+            }
             if model.targetAvailable {
                 Button("打开同步文件夹", action: model.openFolder)
             } else {
@@ -146,13 +155,15 @@ struct CaptureView: View {
             UploadModeControls(model: model)
             Button(model.uploadTitle, action: model.uploadCurrent)
                 .disabled(!model.canUpload)
-            if model.pending > 0 {
+            if model.canRetry {
                 Divider()
                 HStack {
-                    Text("\(model.pending) 个待上传").font(.callout).foregroundStyle(.secondary)
+                    Text(model.pending > 0 ? "\(model.pending) 个待上传" : "待上传队列")
+                        .font(.callout).foregroundStyle(.secondary)
                     Spacer()
                     Button("重试") { Task { await model.refresh() } }
                 }
+                Button("打开待上传目录", action: model.openPendingFolder)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -161,22 +172,29 @@ struct CaptureView: View {
     }
 
     private var statusBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            statusRow(model.status)
+            if let queueStatus = model.queueStatus { statusRow(queueStatus) }
+        }
+        .padding(12)
+        .background(panel, in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func statusRow(_ status: CaptureModel.Status) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Circle()
-                .fill(model.status.needsAttention ? Color.orange : Color.green)
+                .fill(status.needsAttention ? Color.orange : Color.green)
                 .frame(width: 8, height: 8)
                 .padding(.top, 4)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(model.status.title).font(.callout.weight(.semibold))
-                if let detail = model.status.detail {
+                Text(status.title).font(.callout.weight(.semibold))
+                if let detail = status.detail {
                     Text(detail).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                 }
             }
             Spacer()
         }
-        .padding(12)
-        .background(panel, in: RoundedRectangle(cornerRadius: 8))
         .accessibilityElement(children: .combine)
     }
 }

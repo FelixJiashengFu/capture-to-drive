@@ -1,19 +1,27 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
 
 public struct SyncResult: Sendable {
     public enum Problem: Sendable, Equatable {
         case writeFailed
         case nameConflict
+        case invalidDestination
     }
 
     public let available: Bool
     public let remaining: Int
     public let submitted: [String]
     public let problem: Problem?
+    public let unreadable: Int
 }
 
 public actor CaptureQueue {
     private let files = FileManager.default
+    private let profile: URL
     private let pending: URL
 
     private struct PendingItem {
@@ -22,26 +30,34 @@ public actor CaptureQueue {
         let name: String
 
         var isCopiedFile: Bool { entry != source }
-        var orderKey: Substring { entry.lastPathComponent.split(separator: "-", maxSplits: 1)[1] }
+        var orderKey: Substring {
+            entry.lastPathComponent.dropFirst(isCopiedFile ? "File-".count : "Screenshot-".count)
+        }
 
         var collisionName: String {
-            let suffix = " (\(entry.lastPathComponent.suffix(12)))"
+            let id = entry.lastPathComponent.suffix(12)
+            let suffix = " (\(id))"
             let ext = (name as NSString).pathExtension
             let ending = ext.isEmpty ? suffix : suffix + "." + ext
             var stem = (name as NSString).deletingPathExtension
             while !stem.isEmpty, stem.utf8.count + ending.utf8.count > 255 { stem.removeLast() }
-            return stem.isEmpty ? "File-\(entry.lastPathComponent.suffix(12))" : stem + ending
+            return stem.isEmpty ? "File-\(id)" : stem + ending
         }
     }
 
-    private enum FileError: Error { case notAFile, invalidPendingItem }
+    private enum FileError: Error { case notAFile, invalidPendingItem, nameConflict }
 
     public init(profile: URL) {
+        self.profile = profile
         pending = profile.appendingPathComponent("Pending", isDirectory: true)
     }
 
+    public nonisolated func permitsDestination(_ target: DriveTarget) -> Bool {
+        target.root.isFileURL && !isInsideProfile(target.root) && !isInsideProfile(target.folder)
+    }
+
     public func enqueue(_ png: Data) throws -> String {
-        try files.createDirectory(at: pending, withIntermediateDirectories: true)
+        try ensurePendingDirectory()
         let name = "Screenshot-\(newIdentifier()).png"
         let destination = pending.appendingPathComponent(name)
         try writeCompleteItem(to: destination) { try png.write(to: $0, options: .withoutOverwriting) }
@@ -60,18 +76,22 @@ public actor CaptureQueue {
 
     private func enqueueFile(_ url: URL) throws -> String {
         guard url.isFileURL else { throw FileError.notAFile }
+        #if os(macOS)
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        #endif
         let source = url.resolvingSymlinksInPath()
-        guard try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+        let name = url.lastPathComponent
+        guard isSafeFileName(name), try itemType(at: source) == .typeRegular else {
             throw FileError.notAFile
         }
-        let name = url.lastPathComponent
-        try files.createDirectory(at: pending, withIntermediateDirectories: true)
+        try ensurePendingDirectory()
         let entry = pending.appendingPathComponent("File-\(newIdentifier())", isDirectory: true)
         try writeCompleteItem(to: entry) { staging in
             try files.createDirectory(at: staging, withIntermediateDirectories: false)
-            try files.copyItem(at: source, to: staging.appendingPathComponent("payload"))
+            let payload = staging.appendingPathComponent("payload")
+            try files.copyItem(at: source, to: payload)
+            guard try itemType(at: payload) == .typeRegular else { throw FileError.notAFile }
             try Data(name.utf8).write(to: staging.appendingPathComponent("name"))
         }
         return name
@@ -86,65 +106,194 @@ public actor CaptureQueue {
     }
 
     public func submit(to target: DriveTarget?) throws -> SyncResult {
-        let waiting = try pendingFiles()
-        guard let target, target.isAvailable else {
-            return SyncResult(available: false, remaining: waiting.count, submitted: [], problem: nil)
-        }
-        guard !waiting.isEmpty else {
-            return SyncResult(available: true, remaining: 0, submitted: [], problem: nil)
+        let (waiting, unreadable) = try pendingFiles()
+        var submitted: [String] = []
+        func result(available: Bool, problem: SyncResult.Problem? = nil) -> SyncResult {
+            SyncResult(available: available, remaining: waiting.count + unreadable - submitted.count,
+                       submitted: submitted, problem: problem, unreadable: unreadable)
         }
 
-        var submitted: [String] = []
+        guard let target, target.isAvailable else { return result(available: false) }
         let folder = target.folder
+        guard permitsDestination(target) else {
+            return result(available: false, problem: .invalidDestination)
+        }
         do {
-            if target.useArchiveSubfolder && !DriveTarget.isDirectory(folder) {
-                try files.createDirectory(at: folder, withIntermediateDirectories: false)
-            }
-            for item in waiting {
-                var destination = folder.appendingPathComponent(item.name)
-                if item.isCopiedFile, files.fileExists(atPath: destination.path),
-                   !files.contentsEqual(atPath: item.source.path, andPath: destination.path) {
-                    destination = folder.appendingPathComponent(item.collisionName)
+            if target.useArchiveSubfolder {
+                let type = try itemType(at: folder)
+                if type == nil {
+                    guard !waiting.isEmpty else { return result(available: true) }
+                    // The detected root must exist. Never recreate an unmounted sync root.
+                    try files.createDirectory(at: folder, withIntermediateDirectories: false)
+                } else if type != .typeDirectory {
+                    return result(available: false, problem: .invalidDestination)
                 }
-                if files.fileExists(atPath: destination.path) {
-                    guard files.contentsEqual(atPath: item.source.path, andPath: destination.path) else {
-                        return SyncResult(available: true, remaining: waiting.count - submitted.count,
-                                          submitted: submitted, problem: .nameConflict)
-                    }
-                } else {
-                    try writeCompleteItem(to: destination) { try files.copyItem(at: item.source, to: $0) }
-                }
-                try files.removeItem(at: item.entry)
-                submitted.append(destination.lastPathComponent)
             }
-            return SyncResult(available: true, remaining: 0, submitted: submitted, problem: nil)
         } catch {
-            return SyncResult(available: target.isAvailable, remaining: waiting.count - submitted.count,
-                              submitted: submitted, problem: .writeFailed)
+            return result(available: target.isAvailable, problem: .writeFailed)
+        }
+        guard !waiting.isEmpty else { return result(available: true) }
+
+        var problem: SyncResult.Problem?
+        for item in waiting {
+            do {
+                let name = try submit(item, to: folder)
+                try retire(item)
+                submitted.append(name)
+            } catch FileError.nameConflict {
+                if problem == nil { problem = .nameConflict }
+            } catch {
+                problem = .writeFailed
+            }
+        }
+        return result(available: target.isAvailable, problem: problem)
+    }
+
+    private func submit(_ item: PendingItem, to folder: URL) throws -> String {
+        let original = folder.appendingPathComponent(item.name)
+        if item.isCopiedFile {
+            let renamed = folder.appendingPathComponent(item.collisionName)
+            // A previous attempt may have published the suffixed file before clearing Pending.
+            let renamedType = try itemType(at: renamed)
+            if matches(item, at: renamed, type: renamedType) { return item.collisionName }
+            let originalType = try itemType(at: original)
+            if originalType == nil { return try publish(item, to: original, type: nil) }
+            if matches(item, at: original, type: originalType) { return item.name }
+            return try publish(item, to: renamed, type: renamedType)
+        }
+        return try publish(item, to: original, type: itemType(at: original))
+    }
+
+    private func matches(_ item: PendingItem, at destination: URL, type: FileAttributeType?) -> Bool {
+        type == .typeRegular && files.contentsEqual(atPath: item.source.path, andPath: destination.path)
+    }
+
+    private func publish(_ item: PendingItem, to destination: URL, type: FileAttributeType?) throws -> String {
+        if type == nil {
+            try writeCompleteItem(to: destination) { try files.copyItem(at: item.source, to: $0) }
+        } else if !matches(item, at: destination, type: type) {
+            throw FileError.nameConflict
+        }
+        return destination.lastPathComponent
+    }
+
+    private func retire(_ item: PendingItem) throws {
+        if !item.isCopiedFile {
+            try files.removeItem(at: item.entry)
+            return
+        }
+        // Mark the published record complete before deleting its local copies.
+        let retired = pending.appendingPathComponent(".CaptureToDrive-\(UUID().uuidString).submitted")
+        try files.moveItem(at: item.entry, to: retired)
+        cleanRetiredRecord(at: retired)
+    }
+
+    private func isRetiredRecord(_ name: String) -> Bool {
+        let prefix = ".CaptureToDrive-"
+        let suffix = ".submitted"
+        guard name.hasPrefix(prefix), name.hasSuffix(suffix) else { return false }
+        let id = name.dropFirst(prefix.count).dropLast(suffix.count)
+        return id.count == 36 && UUID(uuidString: String(id)) != nil
+    }
+
+    private func recordFiles(at entry: URL) throws -> [URL] {
+        guard try itemType(at: entry) == .typeDirectory else { throw FileError.invalidPendingItem }
+        let children = try files.contentsOfDirectory(at: entry, includingPropertiesForKeys: nil)
+        for child in children {
+            // Finder can add .DS_Store when the user inspects a queued record.
+            guard ["name", "payload", ".DS_Store"].contains(child.lastPathComponent),
+                  try itemType(at: child) == .typeRegular else { throw FileError.invalidPendingItem }
+        }
+        return children
+    }
+
+    private func cleanRetiredRecord(at entry: URL) {
+        guard let children = try? recordFiles(at: entry) else { return }
+        for child in children {
+            guard unlink(child.path) == 0 else { return }
+        }
+        // rmdir leaves any unrecognized data added during cleanup intact.
+        _ = rmdir(entry.path)
+    }
+
+    private func pendingFiles() throws -> (items: [PendingItem], unreadable: Int) {
+        guard let type = try itemType(at: pending) else { return ([], 0) }
+        guard type == .typeDirectory else { throw FileError.invalidPendingItem }
+        let entries = try files.contentsOfDirectory(at: pending, includingPropertiesForKeys: nil)
+        var items: [PendingItem] = []
+        var unreadable = 0
+        for entry in entries {
+            if isRetiredRecord(entry.lastPathComponent) {
+                cleanRetiredRecord(at: entry)
+                continue
+            }
+            do {
+                if let item = try readPendingItem(at: entry) { items.append(item) }
+            } catch {
+                unreadable += 1
+            }
+        }
+        return (items.sorted { $0.orderKey < $1.orderKey }, unreadable)
+    }
+
+    private func ensurePendingDirectory() throws {
+        if try itemType(at: pending) == nil {
+            try files.createDirectory(at: pending, withIntermediateDirectories: true)
+        }
+        guard try itemType(at: pending) == .typeDirectory else { throw FileError.invalidPendingItem }
+    }
+
+    private func readPendingItem(at entry: URL) throws -> PendingItem? {
+        let name = entry.lastPathComponent
+        if name.hasPrefix("Screenshot-"), entry.pathExtension == "png" {
+            guard try itemType(at: entry) == .typeRegular else { throw FileError.invalidPendingItem }
+            return PendingItem(entry: entry, source: entry, name: name)
+        }
+        guard name.hasPrefix("File-"), name.count > "File-".count else { return nil }
+        let children = try recordFiles(at: entry)
+        let source = entry.appendingPathComponent("payload")
+        let metadata = entry.appendingPathComponent("name")
+        let names = Set(children.map(\.lastPathComponent))
+        guard names.contains("payload"), names.contains("name") else {
+            throw FileError.invalidPendingItem
+        }
+        let handle = try FileHandle(forReadingFrom: metadata)
+        defer { try? handle.close() }
+        guard let bytes = try handle.read(upToCount: 1025), bytes.count <= 1024,
+              let original = String(data: bytes, encoding: .utf8), isSafeFileName(original)
+        else { throw FileError.invalidPendingItem }
+        return PendingItem(entry: entry, source: source, name: original)
+    }
+
+    private func isSafeFileName(_ name: String) -> Bool {
+        !name.isEmpty && name != "." && name != ".." && !name.contains("/") && !name.contains("\0")
+    }
+
+    private func itemType(at url: URL) throws -> FileAttributeType? {
+        do {
+            return try files.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return nil
         }
     }
 
-    private func pendingFiles() throws -> [PendingItem] {
-        guard DriveTarget.isDirectory(pending) else { return [] }
-        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isDirectoryKey]
-        let entries = try files.contentsOfDirectory(at: pending, includingPropertiesForKeys: Array(keys),
-                                                    options: .skipsHiddenFiles)
-        return try entries.compactMap { entry -> PendingItem? in
-            let name = entry.lastPathComponent
-            let values = try entry.resourceValues(forKeys: keys)
-            if name.hasPrefix("Screenshot-"), entry.pathExtension == "png", values.isRegularFile == true {
-                return PendingItem(entry: entry, source: entry, name: name)
-            }
-            guard name.hasPrefix("File-"), name.count > 5, values.isDirectory == true else { return nil }
-            let source = entry.appendingPathComponent("payload")
-            let original = try String(contentsOf: entry.appendingPathComponent("name"), encoding: .utf8)
-            guard !original.isEmpty, original != ".", original != "..", !original.contains("/"),
-                  !original.contains("\0"),
-                  try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
-                throw FileError.invalidPendingItem
-            }
-            return PendingItem(entry: entry, source: source, name: original)
-        }.sorted { $0.orderKey < $1.orderKey }
+    private nonisolated func isInsideProfile(_ folder: URL) -> Bool {
+        let files = FileManager.default
+        let profilePath = profile.resolvingSymlinksInPath().standardizedFileURL.path
+        let rootAttributes = try? files.attributesOfItem(atPath: profilePath)
+        var components = folder.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+        while !components.isEmpty {
+            let path = NSString.path(withComponents: components)
+            if path == profilePath { return true }
+            // Filesystem identity also recognizes aliases on case-insensitive volumes.
+            if let device = rootAttributes?[.systemNumber] as? NSNumber,
+               let inode = rootAttributes?[.systemFileNumber] as? NSNumber,
+               let attributes = try? files.attributesOfItem(atPath: path),
+               attributes[.systemNumber] as? NSNumber == device,
+               attributes[.systemFileNumber] as? NSNumber == inode { return true }
+            components.removeLast()
+        }
+        return false
     }
 
     private func writeCompleteItem(to destination: URL, prepare: (URL) throws -> Void) throws {
@@ -152,7 +301,7 @@ public actor CaptureQueue {
             .appendingPathComponent(".CaptureToDrive-\(UUID().uuidString).tmp")
         defer { try? files.removeItem(at: staging) }
         try prepare(staging)
-        // Renaming the complete file in the same folder publishes it without replacing a prior capture.
+        // Publish a complete item from the same directory, without replacing an existing name.
         try files.moveItem(at: staging, to: destination)
     }
 }
