@@ -15,7 +15,7 @@
 
 <img src="docs/assets/app-preview.svg" width="880" alt="macOS 主窗口和菜单栏面板的界面示意图">
 
-<sub>v1.3.0 的 macOS 界面示意。当前源码的操作和设置见下文。</sub>
+<sub>v1.3.0 的 macOS 界面示意。v1.4.0 的操作和设置见下文。</sub>
 
 </div>
 
@@ -28,7 +28,7 @@
 | macOS 13 及以上，Apple Silicon 和 Intel | [CaptureToDrive-macOS-universal.zip](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest/download/CaptureToDrive-macOS-universal.zip) | 解压，按需将 `CaptureToDrive.app` 移到「应用程序」，然后打开。 |
 | 支持 .NET 10 的 Windows x64 桌面系统 | [CaptureToDrive.exe](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest/download/CaptureToDrive.exe) | 下载后双击。自包含发布包内含 .NET 运行时。 |
 
-发布页成品截至 **v1.3.0**。本页还说明当前源码中的改动，最新下载包的功能请以该版本的更新记录为准。 [所有版本](https://github.com/FelixJiashengFu/capture-to-drive/releases) · [更新记录](CHANGELOG.md)
+本指南适用于 **v1.4.0**。 [所有版本](https://github.com/FelixJiashengFu/capture-to-drive/releases) · [更新记录](CHANGELOG.md)
 
 macOS 发布包采用 ad hoc 签名，Apple Gatekeeper 可能在首次打开时提示无法验证开发者。确认下载来源后，可按 Apple 指南从「系统设置 → 隐私与安全性」处理。Windows 如果显示 SmartScreen 提示，请先确认文件来自本仓库的 Releases 页面。 [Apple 打开安全性设置指南](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac) · [微软的 .NET 10 Windows 支持范围](https://learn.microsoft.com/dotnet/core/install/windows)
 
@@ -82,7 +82,7 @@ macOS 发布包采用 ad hoc 签名，Apple Gatekeeper 可能在首次打开时�
 
 ### 管理 macOS 上的本机空间
 
-Google Drive 的串流模式和 Finder 中的离线访问选项决定 Drive 副本何时占用本机空间。此前的「不在本机保留」调用的是 Apple 的 iCloud 文件释放 API，因此当前源码已移除该开关。管理 Drive 文件的本机占用时，请在 Google Drive 桌面版选择串流模式，并按需在 Finder 调整离线访问。 [串流与镜像模式](https://support.google.com/drive/answer/13401938?hl=zh-Hans) · [Apple 文件释放 API](https://developer.apple.com/documentation/foundation/filemanager/evictubiquitousitem(at:))
+Google Drive 的串流模式和 Finder 中的离线访问选项决定 Drive 副本何时占用本机空间。此前的「不在本机保留」调用的是 Apple 的 iCloud 文件释放 API，v1.4.0 已移除该开关。管理 Drive 文件的本机占用时，请在 Google Drive 桌面版选择串流模式，并按需在 Finder 调整离线访问。 [串流与镜像模式](https://support.google.com/drive/answer/13401938?hl=zh-Hans) · [Apple 文件释放 API](https://developer.apple.com/documentation/foundation/filemanager/evictubiquitousitem(at:))
 
 ## 文件在哪里
 

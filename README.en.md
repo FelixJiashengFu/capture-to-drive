@@ -28,7 +28,7 @@ Capture to Drive reads the clipboard and saves screenshots and files to a folder
 | macOS 13 or later, Apple Silicon and Intel | [CaptureToDrive-macOS-universal.zip](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest/download/CaptureToDrive-macOS-universal.zip) | Unzip and open `CaptureToDrive.app`. You can move it to Applications. |
 | Windows x64 desktop with .NET 10 support | [CaptureToDrive.exe](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest/download/CaptureToDrive.exe) | Double-click the portable executable. It includes the .NET runtime. |
 
-The latest released build is **v1.3.0**. This page also covers changes in the current source. Check the release notes to see what shipped with a particular download. [Releases](https://github.com/FelixJiashengFu/capture-to-drive/releases) · [Changelog](CHANGELOG.md)
+This guide covers **v1.4.0**. [Releases](https://github.com/FelixJiashengFu/capture-to-drive/releases) · [Changelog](CHANGELOG.md)
 
 The Mac bundle uses an ad hoc signature. If Gatekeeper prompts on first launch, confirm where you downloaded it and follow Apple's steps in Privacy & Security. If SmartScreen prompts on Windows, verify that the executable came from this repository's Releases page. [Apple's guide](https://support.apple.com/guide/mac-help/mh40616/mac) · [Windows versions supported by .NET 10](https://learn.microsoft.com/dotnet/core/install/windows)
 
@@ -80,7 +80,7 @@ On macOS, “重新自动查找” (Detect again) clears the current target and 
 
 ### Manage local disk space on Mac
 
-Google Drive's streaming and offline-availability controls govern which Drive copies occupy local space. The source version removes the old “不在本机保留” switch, which called Apple's iCloud eviction API. To manage local Drive storage, use Stream files in Google Drive for desktop and adjust offline access in Finder. [Google Drive streaming and mirroring](https://support.google.com/drive/answer/13401938) · [Apple eviction API](https://developer.apple.com/documentation/foundation/filemanager/evictubiquitousitem(at:))
+Google Drive's streaming and offline-availability controls govern which Drive copies occupy local space. Version 1.4.0 removes the old “不在本机保留” switch, which called Apple's iCloud eviction API. To manage local Drive storage, use Stream files in Google Drive for desktop and adjust offline access in Finder. [Google Drive streaming and mirroring](https://support.google.com/drive/answer/13401938) · [Apple eviction API](https://developer.apple.com/documentation/foundation/filemanager/evictubiquitousitem(at:))
 
 ## Where files go
 
