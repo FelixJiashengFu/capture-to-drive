@@ -8,14 +8,20 @@ public struct ArchiveOptions {
     private static let copyKey = "cloudCopyFolder"
     private static func syncKey(_ mode: CloudDestination) -> String { "syncFolder." + mode.rawValue }
 
-    public private(set) var destination: CloudDestination
+    /// New profiles default to Google. An unrecognized saved choice requires an explicit selection.
+    public private(set) var confirmedDestination: CloudDestination?
+    public var destination: CloudDestination { confirmedDestination ?? .google }
     public private(set) var copyFolder: URL?
     public private(set) var syncFolders: [CloudDestination: URL] = [:]
     public var syncFolder: URL? { syncFolders[destination] }
 
     public init(preferences: UserDefaults) {
         self.preferences = preferences
-        destination = CloudDestination(saved: preferences.string(forKey: Self.modeKey))
+        if let saved = preferences.object(forKey: Self.modeKey) {
+            confirmedDestination = (saved as? String).flatMap(CloudDestination.init(rawValue:))
+        } else {
+            confirmedDestination = .google
+        }
         if let path = preferences.string(forKey: Self.copyKey), path.hasPrefix("/") {
             copyFolder = URL(fileURLWithPath: path, isDirectory: true)
         }
@@ -27,8 +33,16 @@ public struct ArchiveOptions {
     }
 
     public mutating func select(_ destination: CloudDestination) {
-        self.destination = destination
+        confirmedDestination = destination
         preferences.set(destination.rawValue, forKey: Self.modeKey)
+    }
+
+    public func makePlan(accounts: [CloudProvider: CloudAccount]) throws -> CloudPlan {
+        guard let confirmedDestination else {
+            throw CloudFailure("无法识别原归档目标。请选择新目标后手动提交预览。")
+        }
+        return try CloudPlan(destination: confirmedDestination, accounts: accounts,
+                             copyFolder: copyFolder, syncFolder: syncFolder)
     }
 
     public mutating func setCopyFolder(_ folder: URL?) {

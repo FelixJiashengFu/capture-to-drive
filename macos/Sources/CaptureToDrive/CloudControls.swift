@@ -8,9 +8,15 @@ struct DestinationPicker: View {
     @ObservedObject var model: CaptureModel
 
     var body: some View {
-        Picker("归档到", selection: Binding(get: { model.cloud.options.destination }, set: { model.chooseDestination($0) })) {
+        Picker("归档到", selection: Binding<CloudDestination?>(
+            get: { model.cloud.options.confirmedDestination },
+            set: { if let mode = $0 { model.chooseDestination(mode) } }
+        )) {
+            if model.cloud.options.confirmedDestination == nil {
+                Text("请重新选择归档目标").tag(Optional<CloudDestination>.none)
+            }
             ForEach(CloudDestination.allCases, id: \.self) { option in
-                Text(option.isSync ? "\(option.title) · 同步文件夹" : option.title).tag(option)
+                Text(option.isSync ? "\(option.title) · 同步文件夹" : option.title).tag(Optional(option))
             }
         }
         .pickerStyle(.menu)

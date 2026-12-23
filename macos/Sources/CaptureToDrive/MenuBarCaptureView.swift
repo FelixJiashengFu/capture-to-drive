@@ -39,7 +39,7 @@ struct MenuBarCaptureView: View {
                 Button("选择同步文件夹…", action: chooseFolder)
                     .disabled(model.readingImage || model.cloud.busy)
                     .controlSize(.regular)
-            } else if !model.isFolder && !model.cloud.ready {
+            } else if !model.needsDestination && !model.isFolder && !model.cloud.ready {
                 Button("在主窗口连接云盘…", action: openMainWindow)
                     .controlSize(.regular)
             }
@@ -63,7 +63,8 @@ struct MenuBarCaptureView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("截图归档").font(.headline).accessibilityAddTraits(.isHeader)
                 Label {
-                    Text(model.isSync ? (model.cloud.ready ? "由网盘客户端同步" : "待选择同步文件夹")
+                    Text(model.needsDestination ? "待选择归档目标"
+                         : model.isSync ? syncStatus
                          : model.isFolder ? (model.targetAvailable ? "文件夹可用" : "文件夹待连接")
                          : model.cloud.options.copyFolder == nil ? "仅传云端" : "直传并保留本地副本")
                 } icon: {
@@ -71,11 +72,22 @@ struct MenuBarCaptureView: View {
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .help(model.isFolder ? model.destinationLabel : model.cloud.options.destination.title)
+                .help(model.isFolder ? model.destinationLabel : model.cloud.options.confirmedDestination?.title ?? "请选择归档目标")
             }
             Spacer()
             options
         }
+    }
+
+    private var syncStatus: String {
+        guard let folder = model.cloud.options.syncFolder else { return "待选择同步文件夹" }
+        let failed = model.cloud.pending.contains { item in
+            guard let part = item.parts.first, case .failed = part.state,
+                  case .sync(let destination, let location) = part.output,
+                  destination == model.cloud.options.destination, location.path == folder.path else { return false }
+            return true
+        }
+        return failed ? "同步文件夹写入未完成" : "已关联同步文件夹"
     }
 
     private var options: some View {
@@ -87,10 +99,12 @@ struct MenuBarCaptureView: View {
                 Button(action: chooseFolder) {
                     Label("选择文件夹…", systemImage: "folder.badge.gearshape")
                 }
+                .disabled(model.readingImage)
                 if model.canRediscover {
                     Button(action: model.rediscoverFolder) {
                         Label("重新自动查找", systemImage: "arrow.clockwise")
                     }
+                    .disabled(model.readingImage)
                 }
                 if model.targetAvailable {
                     Button(action: model.openFolder) {
@@ -110,7 +124,7 @@ struct MenuBarCaptureView: View {
                 if let website = model.cloud.options.destination.website {
                     Link("打开\(model.cloud.options.destination.title)网页版", destination: website)
                 }
-            } else {
+            } else if !model.needsDestination {
                 ForEach(model.cloud.options.destination.providers, id: \.self) { provider in
                     Button("打开 \(provider.title)") { model.openWeb(provider) }
                 }

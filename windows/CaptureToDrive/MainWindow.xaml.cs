@@ -175,7 +175,7 @@ public partial class MainWindow : Window
 
     private async void ChooseFolder_Click(object sender, RoutedEventArgs e) => await RunAsync(async () =>
     {
-        var dialog = new OpenFolderDialog { Title = "选择 Google Drive 同步文件夹" };
+        var dialog = new OpenFolderDialog { Title = "选择本机或同步文件夹" };
         if (_targetAvailable && _settings.Target is { } existing)
             dialog.InitialDirectory = existing.Root;
         if (dialog.ShowDialog(this) != true || _exitPending)
@@ -257,7 +257,7 @@ public partial class MainWindow : Window
         {
             report = await Task.Run(() => capture.Entry.Image is { } image
                 ? new EnqueueResult([_store.EnqueueScreenshot(file => ClipboardCapture.WritePng(image, file))], [])
-                : _store.EnqueueFiles(capture.Entry.Files));
+                : _store.EnqueuePreview(capture.Sources));
         }
         catch
         {
@@ -277,7 +277,7 @@ public partial class MainWindow : Window
 
         if (report.Failed.Count > 0)
         {
-            const string hint = "请确认复制的是可读文件，并检查本机剩余空间。";
+            const string hint = "请检查文件和磁盘空间。如果文件已更改，请重新复制并粘贴。";
             string detail = report.Saved.Count == 0 ? hint : $"已保存 {report.Saved.Count} 个。{hint}";
             SetStatus($"{report.Failed.Count} 个文件未能保存", detail, attention: true);
         }
@@ -305,15 +305,13 @@ public partial class MainWindow : Window
         }
         else if (sync.Submitted.Count > 0)
         {
-            string caption = sync.Submitted.Count == 1
-                ? sync.Submitted[0]
-                : $"已提交 {sync.Submitted.Count} 个项目。可在 Drive 桌面版查看同步进度。";
-            SetStatus("已写入 Drive 同步文件夹", caption);
+            string caption = sync.Submitted.Count == 1 ? sync.Submitted[0] : $"共 {sync.Submitted.Count} 个项目。";
+            SetStatus(target?.UseArchiveSubfolder == true ? "已写入 Drive 同步文件夹" : "已写入所选文件夹", caption);
         }
         else if (sync.Remaining > 0)
         {
             string detail = target is null
-                ? "选择 Google Drive 同步文件夹后会自动继续。"
+                ? "选择本机或同步文件夹后会自动继续。"
                 : "同步文件夹恢复后会自动继续。";
             SetStatus("已保存在本机，等待上传", detail, attention: true);
         }

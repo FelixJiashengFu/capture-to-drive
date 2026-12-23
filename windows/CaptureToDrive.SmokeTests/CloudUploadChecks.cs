@@ -29,6 +29,7 @@ internal static class CloudUploadChecks
         await CheckGoogleFolderAsync();
         await CheckResumableAsync();
         await CheckLateConflictAsync();
+        await CheckNonNameConflictsAsync();
         await CheckServerGuardsAsync();
         Console.WriteLine("Passed cloud upload protocol checks (mock HTTP only).");
     }
@@ -71,7 +72,7 @@ internal static class CloudUploadChecks
             var item = File with { Name = ".example" };
             var receipt = await uploader.UploadAsync(item, One, "test");
             Require(receipt.Name.EndsWith(".example"), "Dot file extension not retained.");
-        }, Root, _ => Reply(409), request =>
+        }, Root, _ => Reply(409, new { error = new { code = "nameAlreadyExists" } }), request =>
         {
             string path = Uri.UnescapeDataString(request.RequestUri!.AbsolutePath);
             string name = path.Split(":/")[1];
@@ -97,6 +98,27 @@ internal static class CloudUploadChecks
             Require(receipt.WebUrl == null, "An upload session was exposed as a web link.");
         }, Root, _ => Reply(201, new { id = "ok", name = File.Name, size = 3, file = new { },
             webUrl = "https://example.sharepoint.com/_api/v2.0/uploadSession?tempauth=do-not-expose" }));
+    }
+
+    private static async Task CheckNonNameConflictsAsync()
+    {
+        foreach (var status in new[] { 409, 412 })
+            await CheckAsync(async uploader =>
+            {
+                Require((await FailureAsync(uploader)).Retryable, "A state conflict must not trigger a rename.");
+                var receipt = await uploader.UploadAsync(File, One, "test");
+                Require(receipt.Name == File.Name, "A rejected write must retain its original name on retry.");
+            }, Root, _ => Reply(status, new { error = new { code = "resourceModified", message = "do-not-expose" } }),
+            Root, request =>
+            {
+                Is(request, "PUT", OnePath + Uri.EscapeDataString(File.Name) + Fail);
+                return Reply(201, new { id = "ok", name = File.Name, size = File.Data.Length, file = new { } });
+            });
+
+        var large = File with { Data = new byte[Chunk + 1] };
+        await CheckAsync(async uploader =>
+            Require((await FailureAsync(uploader, One, large)).Retryable, "Ambiguous session conflict must not rename."),
+            Root, _ => Reply(409));
     }
 
     private static async Task CheckLateConflictAsync()

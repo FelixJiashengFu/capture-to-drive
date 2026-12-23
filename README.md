@@ -28,7 +28,7 @@
 | macOS 13 及以上，Apple Silicon 和 Intel | [CaptureToDrive-macOS-universal.zip](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest/download/CaptureToDrive-macOS-universal.zip) | 解压，按需将 `CaptureToDrive.app` 移到「应用程序」，然后打开。 |
 | 支持 .NET 10 的 Windows x64 桌面系统 | [CaptureToDrive.exe](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest/download/CaptureToDrive.exe) | 下载后双击。自包含发布包内含 .NET 运行时。 |
 
-**版本提示**　国内网盘选项和亮色开关已加入源码，尚未随 v2.0.0 安装包提供。可按[构建说明](#构建与验证)运行当前代码。 [所有版本](https://github.com/FelixJiashengFu/capture-to-drive/releases) · [更新记录](CHANGELOG.md) · [直传规格说明](docs/SPEC-cloud-archive.md)
+**[v2.1.0](https://github.com/FelixJiashengFu/capture-to-drive/releases/tag/v2.1.0)** 新增三家国内个人网盘的客户端同步，调亮开关，并修复预览文件变更、批量失败提示和直传回执核对问题。[所有版本](https://github.com/FelixJiashengFu/capture-to-drive/releases) · [更新记录](CHANGELOG.md) · [直传规格说明](docs/SPEC-cloud-archive.md)
 
 macOS 应用包采用 ad hoc 签名，首次打开时 Apple Gatekeeper 可能提示无法验证开发者。确认来源后，可按 Apple 指南在「系统设置 → 隐私与安全性」中放行。Windows 若出现 SmartScreen 提示，请先确认程序来自可信构建或本仓库 Releases。 [Apple 打开安全性设置指南](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac) · [微软的 .NET 10 Windows 支持范围](https://learn.microsoft.com/dotnet/core/install/windows)
 

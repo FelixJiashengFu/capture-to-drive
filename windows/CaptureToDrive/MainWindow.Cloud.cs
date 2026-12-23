@@ -192,10 +192,25 @@ public partial class MainWindow
     private void ShowReceipt(CloudReport report)
     {
         ClearWebLinks();
+        int total = _capture?.Submission?.Accepted ?? 1;
+        if (total > 1 && _capture?.Submission is { } submission)
+        {
+            // A later successful file must not hide an earlier failure from this paste.
+            var remaining = _archive.Pending.Where(r => submission.Ids.Contains(r.Id)).ToArray();
+            if (remaining.Length > 0)
+            {
+                var failed = remaining.FirstOrDefault(r => r.Targets.Any(t => t.Error is not null));
+                var current = failed ?? remaining[0];
+                SetStatus($"已完成 {total - remaining.Length}/{total} 个文件" + (failed is null ? "" : " · 部分任务未完成"),
+                    $"{current.FileName} · {Describe(current, false)}", attention: failed is not null);
+                return;
+            }
+        }
+        string batch = total > 1 ? $"{total} 个文件" : "";
         if (report.Targets.FirstOrDefault(t => t.SyncMode is not null) is { SyncMode: { } mode } sync)
         {
             if (sync.SavedName is { } saved)
-                SetStatus($"已写入{mode.SyncName()}同步文件夹", $"{saved} · 请在客户端查看云端同步进度。");
+                SetStatus($"{batch}已写入{mode.SyncName()}同步文件夹", $"{saved} · 请在客户端查看云端同步进度。");
             else
                 SetStatus("仅在内存中，尚未写入同步文件夹", $"{report.FileName} · {Describe(report, false)}", attention: true);
             return;
@@ -210,7 +225,7 @@ public partial class MainWindow
             button.Tag = target.WebUrl is { IsAbsoluteUri: true, Scheme: "https" } link ? link : null;
             button.Content = button.Tag is null ? $"{name} 网页版" : $"在 {name} 查看文件";
         }
-        string title = uploaded.Count > 0 ? "已上传到 " + string.Join(" 和 ", uploaded)
+        string title = uploaded.Count > 0 ? batch + "已上传到 " + string.Join(" 和 ", uploaded)
             : report.Targets.Any(t => t.SavedName is not null) ? "本地副本已保存，尚未上传"
             : "仅在内存中，尚未上传";
         SetStatus(title, $"{report.FileName} · {Describe(report, false)}", !report.Complete);

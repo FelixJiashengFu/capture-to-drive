@@ -173,7 +173,12 @@ public final class CloudArchive {
                         }
                         do {
                             let receipt = try await send(file, output)
-                            guard !receipt.id.isEmpty else { throw CloudFailure("未能核实文件回执，请重试。") }
+                            let name: String
+                            if case .cloud = output { name = receipt.name.trimmingCharacters(in: .whitespacesAndNewlines) }
+                            else { name = receipt.name }
+                            guard !receipt.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !name.isEmpty else {
+                                throw CloudFailure("未能核实文件回执，请重试。")
+                            }
                             return (index, .success(receipt))
                         } catch let error as CloudFailure {
                             return (index, .failure(error))

@@ -68,32 +68,36 @@ public actor CaptureQueue {
     }
 
     public func enqueue(files sources: [URL]) -> (saved: [String], failed: [URL]) {
+        enqueue(previews: sources.map(CloudSource.init))
+    }
+
+    public func enqueue(previews sources: [CloudSource]) -> (saved: [String], failed: [URL]) {
         var saved: [String] = []
         var failed: [URL] = []
         for source in sources {
             do { saved.append(try enqueueFile(source)) }
-            catch { failed.append(source) }
+            catch { failed.append(source.url) }
         }
         return (saved, failed)
     }
 
-    private func enqueueFile(_ url: URL) throws -> String {
+    private func enqueueFile(_ preview: CloudSource) throws -> String {
+        let url = preview.url
         guard url.isFileURL else { throw FileError.notAFile }
         #if os(macOS)
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         #endif
-        let source = url.resolvingSymlinksInPath()
+        let source = try preview.verifiedForDiskCopy()
         let name = url.lastPathComponent
-        guard isSafeFileName(name), try itemType(at: source) == .typeRegular else {
-            throw FileError.notAFile
-        }
+        guard isSafeFileName(name) else { throw FileError.notAFile }
         try ensurePendingDirectory()
         let entry = pending.appendingPathComponent("File-\(Self.newIdentifier())", isDirectory: true)
         try writeCompleteItem(to: entry) { staging in
             try files.createDirectory(at: staging, withIntermediateDirectories: false)
             let payload = staging.appendingPathComponent("payload")
-            try files.copyItem(at: source, to: payload)
+            try files.copyItem(at: source.url, to: payload)
+            _ = try source.verifiedForDiskCopy()
             guard try itemType(at: payload) == .typeRegular else { throw FileError.notAFile }
             try Data(name.utf8).write(to: staging.appendingPathComponent("name"))
         }

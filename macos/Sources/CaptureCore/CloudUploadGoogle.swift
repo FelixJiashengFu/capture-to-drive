@@ -1,7 +1,10 @@
 import Foundation
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
 
 private let files = "/drive/v3/files"
-private let fields = "id,name,mimeType,parents,size,appProperties,trashed,webViewLink"
+private let fields = "id,name,mimeType,parents,size,appProperties,trashed,sha256Checksum,webViewLink"
 private let folderType = "application/vnd.google-apps.folder"
 private let folderMark = ["captureToDrive": "archive-v1"]
 
@@ -13,6 +16,7 @@ private struct DriveItem: Decodable {
     let appProperties: [String: String]?
     let parents: [String]?
     let size: String?
+    let sha256Checksum: String?
     let webViewLink: String?
 
     var isArchive: Bool {
@@ -156,6 +160,14 @@ extension CloudUploader {
         guard let parent = intent.parent, item.parents == [parent], item.id == intent.googleID,
               item.name == file.name, item.size == String(file.data.count), !item.trashed, item.mimeType != folderType,
               item.appProperties?["captureId"] == file.id.uuidString.lowercased() else { throw UploadResponse.unverified }
+        if let checksum = item.sha256Checksum {
+            #if canImport(CryptoKit)
+            let actual = SHA256.hash(data: file.data).map { String(format: "%02x", $0) }.joined()
+            guard checksum.lowercased() == actual else { throw UploadResponse.unverified }
+            #else
+            throw UploadResponse.unverified
+            #endif
+        }
         let link = UploadHTTP.viewer(item.webViewLink, provider: .google)
         return CloudReceipt(id: item.id, name: item.name, webURL: link)
     }
