@@ -42,12 +42,22 @@ struct CaptureView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text("截图归档").font(.system(size: 25, weight: .semibold))
-                Text(model.isFolder ? "归档到本机或同步文件夹" : "截图和文件 · 直接上传到云盘")
+                Text(model.isSync ? "截图和文件 · 通过网盘客户端同步" :
+                     model.isFolder ? "归档到本机或同步文件夹" : "截图和文件 · 直接上传到云盘")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer()
             if model.isFolder {
                 Button("打开文件夹", action: model.openFolder).disabled(!model.targetAvailable)
+            } else if model.isSync {
+                Button("打开同步文件夹", action: model.openFolder)
+                    .disabled(model.cloud.options.syncFolder == nil)
+                if let website = model.cloud.options.destination.website {
+                    Link(destination: website) {
+                        Label(model.cloud.options.destination.title, systemImage: "arrow.up.right")
+                    }
+                    .help("打开网盘网页版")
+                }
             } else {
                 ForEach(model.cloud.options.destination.providers, id: \.self) { provider in
                     Button { model.openWeb(provider) } label: {
@@ -141,6 +151,9 @@ struct CaptureView: View {
                 if !model.targetAvailable {
                     Button("打开 Google Drive 桌面版", action: model.openDesktopDrive)
                 }
+            } else if model.isSync {
+                SyncFolderControls(model: model)
+                    .id(model.cloud.options.destination)
             } else {
                 CloudControls(model: model)
             }
@@ -152,7 +165,7 @@ struct CaptureView: View {
 
     private var uploadPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("上传方式").font(.headline)
+            Text(model.isSync || model.isFolder ? "保存方式" : "上传方式").font(.headline)
             UploadModeControls(model: model)
             Button(model.uploadTitle, action: model.uploadCurrent)
                 .disabled(!model.canUpload)

@@ -36,6 +36,8 @@
                         Click="OpenWeb_Click" />
                 <Button x:Name="OneWeb" Content="OneDrive 网页版" Style="{StaticResource Action}"
                         Margin="8,0,0,0" Visibility="Collapsed" Click="OpenWeb_Click" />
+                <Button x:Name="SyncWeb" Style="{StaticResource Action}"
+                        Visibility="Collapsed" Click="OpenSyncSite_Click" />
             </StackPanel>
         </Grid>
 
@@ -115,7 +117,10 @@
                                       VerticalContentAlignment="Center" Padding="10,5" SelectionChanged="Mode_Changed">
                                 <ComboBoxItem Tag="Google" Content="Google Drive" />
                                 <ComboBoxItem Tag="OneDrive" Content="OneDrive" />
-                                <ComboBoxItem Tag="Both" Content="同时上传至两者" />
+                                <ComboBoxItem Tag="Both" Content="双云 · Google Drive + OneDrive" />
+                                <ComboBoxItem Tag="BaiduPan" Content="百度网盘 · 同步文件夹" />
+                                <ComboBoxItem Tag="AliyunDrive" Content="阿里云盘 · 同步文件夹" />
+                                <ComboBoxItem Tag="Weiyun" Content="腾讯微云 · 同步文件夹" />
                                 <ComboBoxItem Tag="Folder" Content="仅保存到文件夹" />
                             </ComboBox>
                             <ItemsControl x:Name="Connections">
@@ -138,6 +143,28 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
+                            <StackPanel x:Name="SyncPanel" Visibility="Collapsed" Margin="0,12,0,0">
+                                <TextBlock x:Name="SyncInstructions" Style="{StaticResource MutedText}" />
+                                <TextBlock x:Name="SyncFolderText" Margin="0,8,0,0"
+                                           MaxHeight="60" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="SyncFolderError" Foreground="{StaticResource Attention}"
+                                           FontSize="13" Margin="0,4,0,0" />
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button x:Name="ChooseSyncButton" Style="{StaticResource Action}"
+                                            Click="ChooseSync_Click" />
+                                    <Button x:Name="ClearSyncButton" Grid.Column="1" Content="取消关联"
+                                            ToolTip="只清除文件夹设置，保留已有文件。" Margin="8,0,0,0"
+                                            Style="{StaticResource Action}" Click="ClearSync_Click" />
+                                </Grid>
+                                <Button x:Name="OpenSyncButton" Content="打开同步文件夹" Margin="0,8,0,0"
+                                        Style="{StaticResource Action}" Click="OpenSync_Click" />
+                                <Button x:Name="SyncClientButton" Margin="0,8,0,0"
+                                        Style="{StaticResource Action}" Click="OpenSyncSite_Click" />
+                            </StackPanel>
                             <StackPanel x:Name="FolderPanel" Visibility="Collapsed">
                                 <TextBlock x:Name="DestinationText" Style="{StaticResource MutedText}" Margin="0,12" />
                                 <Button x:Name="ChooseFolderButton" Content="选择同步文件夹" Style="{StaticResource Action}"
@@ -181,7 +208,7 @@
                                         Click="CloudRetry_Click" />
                                 <TextBlock x:Name="CloudPendingText" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
                             </DockPanel>
-                            <TextBlock Text="队列仅在内存中，退出后无法恢复。重试仍使用提交时的账号和位置。"
+                            <TextBlock Text="队列仅在内存中，退出后无法恢复。重试仍使用提交时的归档目标。"
                                        Style="{StaticResource MutedText}" Margin="0,6" />
                             <Expander Header="各目标进度" FocusVisualStyle="{StaticResource KeyboardFocus}">
                                 <TextBlock x:Name="CloudPendingDetail" Style="{StaticResource MutedText}" Margin="0,8,0,0" />

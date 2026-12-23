@@ -10,7 +10,7 @@ struct DestinationPicker: View {
     var body: some View {
         Picker("归档到", selection: Binding(get: { model.cloud.options.destination }, set: { model.chooseDestination($0) })) {
             ForEach(CloudDestination.allCases, id: \.self) { option in
-                Text(option.title).tag(option)
+                Text(option.isSync ? "\(option.title) · 同步文件夹" : option.title).tag(option)
             }
         }
         .pickerStyle(.menu)
@@ -37,6 +37,7 @@ struct CloudControls: View {
             }
         ))
         .toggleStyle(.switch)
+        .tint(Color.archiveSwitchOn)
         .controlSize(.small)
         .disabled(model.readingImage)
         if let folder = session.options.copyFolder {
@@ -128,6 +129,14 @@ struct PendingControls: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(item.name).lineLimit(1).truncationMode(.middle)
                             Text(item.status(count: 1).detail ?? "").foregroundStyle(.secondary)
+                            if let target = item.syncTarget {
+                                let path = target.folder.path(percentEncoded: false)
+                                Text(path).font(.caption2).lineLimit(1).truncationMode(.middle)
+                                    .textSelection(.enabled).help(path)
+                                if model.cloud.options.syncFolders[target.destination]?.path != target.folder.path {
+                                    Text("请重新选择原同步文件夹后重试。").foregroundStyle(.secondary)
+                                }
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .font(.caption)

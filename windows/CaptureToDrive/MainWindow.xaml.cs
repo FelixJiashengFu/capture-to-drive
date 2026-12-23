@@ -15,6 +15,7 @@ public partial class MainWindow : Window
 {
     private readonly CaptureStore _store;
     private readonly Func<IReadOnlyList<DriveTarget>> _discover;
+    private readonly Func<Task<ClipboardEntry?>> _readClipboard;
     private readonly DispatcherTimer _refreshTimer = new() { Interval = TimeSpan.FromSeconds(12) };
     private readonly TrayIcon _trayIcon;
     private readonly CloudAuth _auth;
@@ -40,10 +41,12 @@ public partial class MainWindow : Window
     }
 
     internal MainWindow(CaptureStore store, Func<IReadOnlyList<DriveTarget>>? discover = null,
-        CloudArchive? archive = null, Func<int, bool>? confirmExit = null)
+        CloudArchive? archive = null, Func<int, bool>? confirmExit = null,
+        Func<Task<ClipboardEntry?>>? readClipboard = null)
     {
         _store = store;
         _discover = discover ?? DriveDesktop.Discover;
+        _readClipboard = readClipboard ?? ClipboardCapture.ReadAsync;
         _auth = new CloudAuth(store.ProfileFolder);
         var uploader = new CloudUploader();
         _archive = archive ?? new CloudArchive(store, _auth.AccountAsync, _auth.TokenAsync, uploader.UploadAsync, uploader.Forget);
@@ -145,7 +148,7 @@ public partial class MainWindow : Window
     }
 
     private static bool ConfirmExit(int count) => MessageBox.Show(
-        $"还有 {count} 个项目未完成上传或本地副本。队列仅保存在内存中，退出后无法恢复。\n\n放弃未完成的操作并退出？",
+        $"还有 {count} 个项目未完成上传或保存。队列仅保存在内存中，退出后无法恢复。\n\n放弃未完成的操作并退出？",
         "退出截图归档", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
 
     private async void Window_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -197,7 +200,7 @@ public partial class MainWindow : Window
         ClipboardEntry? entry;
         try
         {
-            entry = await ClipboardCapture.ReadAsync();
+            entry = await _readClipboard();
         }
         catch (ExternalException)
         {

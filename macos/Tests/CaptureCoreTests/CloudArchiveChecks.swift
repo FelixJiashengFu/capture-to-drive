@@ -72,6 +72,107 @@ func verifyCloudArchive() async throws {
     try verifyCloudDefaults()
     try await verifyFiles(accounts)
     try await verifyRetryClock(accounts)
+    try await verifySyncFolders()
+}
+
+@MainActor
+private func verifySyncFolders() async throws {
+    let fs = FileManager.default
+    let root = fs.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+    try fs.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? fs.removeItem(at: root) }
+    let suite = "SyncTests." + UUID().uuidString
+    guard let defaults = UserDefaults(suiteName: suite) else { throw CheckFailed(condition: "test suite missing") }
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var options = ArchiveOptions(preferences: defaults)
+    let copy = root.appendingPathComponent("direct-copy")
+    options.setCopyFolder(copy)
+    let profile = root.appendingPathComponent("profile")
+    let storage = CaptureQueue(profile: profile)
+    let legacy = try await storage.enqueue(Data([8]))
+    let transfer: CloudArchive.Send = { file, output in
+        guard case let .sync(_, folder) = output else { throw CheckFailed(condition: "unexpected destination") }
+        let name = try await storage.saveSync(file, in: folder)
+        return CloudReceipt(id: file.id.uuidString, name: name)
+    }
+    var now = Date(timeIntervalSince1970: 25_000)
+    let archive = CloudArchive(clock: { now })
+    let modes: [CloudDestination] = [.baiduPan, .aliPan, .weiyun]
+    for mode in modes {
+        options.select(mode)
+        try check(mode.isSync && mode.providers.isEmpty && options.syncFolder == nil, "requires its own folder")
+        try check(mode.website?.scheme == "https" && mode.downloadPage?.host == mode.website?.host, "vendor links")
+        do {
+            _ = try CloudPlan(destination: mode, accounts: [:], copyFolder: copy)
+            throw CheckFailed(condition: "no silent fallback to direct uploads or copies")
+        } catch is CloudFailure {}
+        let folder = root.appendingPathComponent(mode.title, isDirectory: true)
+        try fs.createDirectory(at: folder, withIntermediateDirectories: false)
+        options.setSyncFolder(folder)
+        let saved = ArchiveOptions(preferences: defaults)
+        try check(saved.destination == mode && saved.syncFolder?.path == folder.path, "restore sync destination")
+        let plan = try CloudPlan(destination: mode, accounts: [:], copyFolder: copy, syncFolder: saved.syncFolder)
+        let file = CloudFile(name: "中文 #1.txt", contentType: "text/plain", data: Data(mode.title.utf8))
+        try archive.enqueue(file, plan: plan)
+        let parts = archive.pending[0].parts
+        guard parts.count == 1, case .sync(let service, let target) = parts[0].output,
+              service == mode, target.path == folder.path else { throw CheckFailed(condition: "one explicit sync output") }
+        await archive.drain(accounts: [:], syncFolders: saved.syncFolders, send: transfer)
+        try check(archive.pending.isEmpty, "sync only requires local write, no OAuth account")
+        try check(try Data(contentsOf: folder.appendingPathComponent(file.name)) == file.data, "original bytes")
+        let conflict = try await storage.saveSync(file, in: folder)
+        try check(conflict != file.name, "never overwrite an existing filename")
+    }
+    try check(options.syncFolders.count == 3 && !fs.fileExists(atPath: copy.path), "preserve independent settings")
+    try check(try Data(contentsOf: profile.appendingPathComponent("Pending/" + legacy)) == Data([8]), "v1 untouched")
+
+    let original = root.appendingPathComponent("offline", isDirectory: true)
+    options.setSyncFolder(original)
+    let plan = try CloudPlan(destination: .weiyun, accounts: [:], syncFolder: options.syncFolder)
+    let shot = CloudFile.screenshot(Data([0, 1]))
+    try archive.enqueue(shot, plan: plan)
+    await archive.drain(accounts: [:], syncFolders: options.syncFolders, send: transfer)
+    try check(archive.pending.count == 1 && !fs.fileExists(atPath: original.path), "do not recreate an absent root")
+    try fs.createDirectory(at: original, withIntermediateDirectories: false)
+    options.select(.baiduPan)
+    now.addTimeInterval(15)
+    await archive.drain(accounts: [:], syncFolders: options.syncFolders, send: transfer)
+    try check(archive.pending.isEmpty && fs.fileExists(atPath: original.appendingPathComponent(shot.name).path),
+              "automatic retry stays with the original provider after switching modes")
+
+    let other = root.appendingPathComponent("other", isDirectory: true)
+    try fs.createDirectory(at: other, withIntermediateDirectories: false)
+    options.select(.weiyun)
+    try archive.enqueue(.screenshot(Data([3])), plan: plan)
+    archive.pauseSync(.weiyun, currentFolder: nil)
+    await archive.drain(accounts: [:], syncFolders: options.syncFolders, send: transfer)
+    try check(archive.pending.count == 1, "rapid unlink and restore still requires explicit retry")
+    await archive.drain(manual: true, accounts: [:], syncFolders: options.syncFolders, send: transfer)
+    try check(archive.pending.isEmpty, "resume a paused write at its original location")
+    options.setSyncFolder(other)
+    let retry = CloudFile.screenshot(Data([2, 3]))
+    try archive.enqueue(retry, plan: plan)
+    await archive.drain(manual: true, accounts: [:], syncFolders: options.syncFolders, send: transfer)
+    try check(archive.pending.count == 1, "a replacement folder pauses pending work")
+    try check(try fs.contentsOfDirectory(atPath: other.path).isEmpty, "never redirect a pending write")
+    options.setSyncFolder(original)
+    now.addTimeInterval(600)
+    await archive.drain(accounts: [:], syncFolders: options.syncFolders, send: transfer)
+    try check(archive.pending.count == 1, "restoring a changed folder requires manual retry")
+    await archive.drain(manual: true, accounts: [:], syncFolders: options.syncFolders, send: transfer)
+    try check(archive.pending.isEmpty, "resume the original task")
+    options.setSyncFolder(nil)
+    let restored = ArchiveOptions(preferences: defaults)
+    try check(restored.syncFolder == nil && restored.syncFolders.count == 2 && restored.copyFolder?.path == copy.path,
+              "forget one sync target without disturbing other settings")
+    let link = root.appendingPathComponent("link")
+    try fs.createSymbolicLink(at: link, withDestinationURL: other)
+    for unsafe in [profile.appendingPathComponent("Pending"), link] {
+        do {
+            _ = try await storage.saveSync(shot, in: unsafe)
+            throw CheckFailed(condition: "invalid sync directory")
+        } catch is CloudFailure {}
+    }
 }
 
 @MainActor

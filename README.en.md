@@ -4,7 +4,7 @@
 
 # Capture to Drive · 截图归档
 
-**Upload screenshots and files directly to Google Drive and OneDrive — cloud-only by default, with optional local copies and folder compatibility**
+**Send screenshots and files directly to Google Drive or OneDrive, or sync them with Baidu Netdisk, Alipan or Tencent Weiyun**
 
 [简体中文](README.md) · **English**
 
@@ -28,9 +28,19 @@ Capture to Drive reads screenshots and copied files from the clipboard and uploa
 | macOS 13 or later, Apple Silicon and Intel | [CaptureToDrive-macOS-universal.zip](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest/download/CaptureToDrive-macOS-universal.zip) | Unzip and open `CaptureToDrive.app`. You can move it to Applications. |
 | Windows x64 desktop with .NET 10 support | [CaptureToDrive.exe](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest/download/CaptureToDrive.exe) | Double-click the portable executable. It includes the .NET runtime. |
 
-This guide covers **v2.0.0**. [Releases](https://github.com/FelixJiashengFu/capture-to-drive/releases) · [Changelog](CHANGELOG.md) · [Direct-cloud spec (Chinese)](docs/SPEC-cloud-archive.md)
+The personal drive sync options and brighter switches are in the current source tree. The v2.0.0 downloads predate them. See [build instructions](#build-and-verify) · [Releases](https://github.com/FelixJiashengFu/capture-to-drive/releases) · [Changelog](CHANGELOG.md) · [Direct-cloud spec (Chinese)](docs/SPEC-cloud-archive.md).
 
 The macOS bundle uses an ad hoc signature. If Gatekeeper prompts on first launch, verify where you obtained the bundle and follow Apple's steps in Privacy & Security. If SmartScreen prompts on Windows, confirm the executable came from a trusted build or this repository's Releases page. [Apple's guide](https://support.apple.com/guide/mac-help/mh40616/mac) · [Windows versions supported by .NET 10](https://learn.microsoft.com/dotnet/core/install/windows)
+
+## Personal drive sync
+
+1. Sign in to [Baidu Netdisk](https://pan.baidu.com/download), [Alipan](https://www.alipan.com/download) or [Tencent Weiyun Sync Assistant](https://www.weiyun.com/download.html). Set up a synced folder, an automatic backup source, or a writable cloud mount. Availability varies by platform, client and account.
+2. Under **归档到**, pick **百度网盘**, **阿里云盘** or **腾讯微云**. Click **选择同步文件夹** and confirm that exact folder. Each service remembers its own location. Folder suggestions only help you navigate.
+3. Paste a screenshot or files. Turn off automatic saving to preview first. **已写入…同步文件夹** confirms the folder write. Check the sync client or the web link for cloud delivery.
+
+Sync mode writes files to the selected directory. It needs no cloud credentials in this app. The client controls the account and upload. Check the folder again after switching accounts. An ordinary folder without a sync client or mount requires manual upload.
+
+Missing folders are retried from memory. Switching destinations keeps queued items bound to the original service and folder. Changing or unlinking a folder pauses its pending writes and leaves saved files intact. Restore the original folder and click **重试** to resume. Quitting completely discards any unfinished in-memory work.
 
 ## First-time cloud setup
 
@@ -75,9 +85,10 @@ On Windows, public client IDs can be injected during build/publish via `-p:OneDr
 1. Choose a destination in **归档到** (Archive to):
    - **Google Drive** (default)
    - **OneDrive**
-   - **双云 · Google Drive + OneDrive** (macOS) / **同时上传至两者** (Windows)
+   - **双云 · Google Drive + OneDrive**
+   - **百度网盘 / 阿里云盘 / 腾讯微云** (one client-managed sync folder at a time)
    - **仅保存到文件夹** (Folder-only legacy mode)
-2. Ensure all selected cloud providers show as connected (dual-cloud requires both).
+2. For direct uploads, connect the selected accounts. For client sync, confirm the associated folder.
 3. Take a screenshot or copy files in Finder / File Explorer, then paste into Capture to Drive:
 
    | System | Capture an area to clipboard | Paste in app |
@@ -100,7 +111,7 @@ On Windows, public client IDs can be injected during build/publish via `-p:OneDr
 - **Cloud-only by default**: In cloud-only mode, screenshots and file snapshots stay in process memory with ephemeral/cache-disabled HTTP clients — no local archive copies, temporary screenshot files, or on-disk queue payloads are created. (System screenshot auto-save, OS clipboard history, virtual memory swap, and original source files remain outside the app's control.)
 - **Bounded memory queue**: Up to **64 pending items / 128 MiB total payload** per process. Network errors, 429 rate limits, and 5xx errors stay in memory with exponential backoff (12s up to 5 min) and manual retry. Exceeding the limit blocks new submissions without dropping older items or spilling to disk. Crashes, force-quits, or power loss cannot recover memory-only items.
 - **Idempotency and no overwrites**: Google Drive pre-reserves file IDs and tags `appProperties.captureId`, probing by ID if a final response is lost. OneDrive uses `conflictBehavior=fail`, resumable upload sessions for multi-part uploads, and content hash verification (`sha1Hash` / `quickXorHash`) when recovering lost responses.
-- **Account binding**: Each submission freezes its provider(s), stable account ID(s), destination, and optional copy path. Disconnecting or signing into a different account will never deliver queued items to the wrong account.
+- **Account binding** applies to direct uploads. Each submission freezes its providers, stable account IDs, destination and optional copy path. Personal drive sync binds the service and folder only.
 - **Upgrading from v1.4.0**: Existing `Pending` disk entries and legacy folder targets are preserved untouched and never auto-uploaded to the cloud or treated as consent for local copies. Switch to **仅保存到文件夹** to resume processing old disk-queued items.
 - **Protected credential storage**:
   - macOS: Login Keychain (`com.felixjiashengfu.capturetodrive.oauth`, not synced to iCloud).

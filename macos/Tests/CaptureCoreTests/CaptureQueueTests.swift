@@ -287,6 +287,33 @@ final class CaptureQueueTests: XCTestCase {
         XCTAssertTrue(found.allSatisfy { $0.folder.lastPathComponent == "截图归档" })
     }
 
+    func testSyncSuggestionsAreSpecificToTheChosenDestination() throws {
+        let home = try temporaryFolder()
+        let volumes = home.appendingPathComponent("Volumes")
+        let baidu = home.appendingPathComponent("Library/CloudStorage/BaiduNetdisk-account")
+        let ali = volumes.appendingPathComponent("阿里云盘")
+        let weiyun = home.appendingPathComponent("微云同步盘")
+        let unrelated = home.appendingPathComponent("BaiduNetdiskDownload")
+        for folder in [baidu, ali, weiyun, unrelated] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        try FileManager.default.createSymbolicLink(at: home.appendingPathComponent("百度网盘"), withDestinationURL: baidu)
+        try Data([1]).write(to: home.appendingPathComponent("Weiyun"))
+        // Enumerated paths may start with /private/var while the test fixture uses /var.
+        // Compare device and inode, keeping the exact count and rejecting links in place of the directory.
+        func identity(_ url: URL) throws -> [NSNumber] {
+            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+            XCTAssertEqual(attributes[.type] as? FileAttributeType, .typeDirectory)
+            return [try XCTUnwrap(attributes[.systemNumber] as? NSNumber),
+                    try XCTUnwrap(attributes[.systemFileNumber] as? NSNumber)]
+        }
+        for (mode, expected) in [(CloudDestination.baiduPan, baidu), (.aliPan, ali), (.weiyun, weiyun)] {
+            let matches = DriveDiscovery.suggestions(for: mode, home: home, volumes: volumes)
+            XCTAssertEqual(try matches.map(identity), [try identity(expected)])
+        }
+        XCTAssertTrue(DriveDiscovery.suggestions(for: .folder, home: home, volumes: volumes).isEmpty)
+    }
+
     private func temporaryFolder() throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

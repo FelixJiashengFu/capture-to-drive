@@ -1,10 +1,14 @@
 # 截图归档 · Windows 指南
 
-`CaptureToDrive.exe` 是面向 Windows x64 的 .NET 10 WPF 桌面应用，支持直接把剪贴板截图与文件上传到 **Google Drive**（默认）、**OneDrive** 或 **同时上传至两者**，默认不保留本地副本；也保留原有的 **仅保存到文件夹** 模式。 [主文档](../../README.md) · [直传规格](../../docs/SPEC-cloud-archive.md)
+`CaptureToDrive.exe` 是面向 Windows x64 的 .NET 10 WPF 桌面应用。它支持 Google Drive 和 OneDrive 直传、国内个人网盘客户端同步和仅保存到文件夹。 [主文档](../../README.md) · [直传规格](../../docs/SPEC-cloud-archive.md)
+
+## 个人网盘同步
+
+选择「百度网盘」「阿里云盘」或「腾讯微云」，点「选择同步文件夹」，指定网盘客户端已经同步、自动备份或挂载的可写目录。三个目录独立保存。粘贴时，打开亮绿色的「粘贴后自动保存」开关可直接写入，关闭后可先预览。普通目录不会自动同步。应用只能确认文件写入，云端进度请到对应客户端或网页版查看。详见[个人网盘同步](../../README.md#个人网盘同步)。
 
 ## 首次连接与日常操作
 
-1. 打开「截图归档」，在右侧 **归档到** 中选择目标：`Google Drive`（默认）、`OneDrive`、`同时上传至两者` 或 `仅保存到文件夹`。
+1. 选择云端直传时，在右侧「归档到」中选择 `Google Drive`（默认）、`OneDrive` 或 `双云 · Google Drive + OneDrive`。
 2. 首次连接云盘时点击对应服务旁的 **连接**：
    - **Google Drive**：若构建时未注入客户端配置，会弹出文件选择框，导入在 Google Cloud 下载的「桌面应用（Desktop app）」OAuth 客户端 JSON，然后在系统浏览器完成授权。文件上传到 `我的云端硬盘 / 截图归档`。
    - **OneDrive**：若构建时未注入客户端配置，会弹出输入框，填入在 Microsoft Entra 注册的「应用程序（客户端）ID」（带连字符的 GUID，重定向 URI 设为 `http://localhost`），然后在系统浏览器完成授权。文件上传到 OneDrive 应用专用文件夹（`Apps / <应用名>`）。
@@ -26,7 +30,7 @@
 | --- | --- |
 | `%LOCALAPPDATA%\CaptureToDrive\CloudAccounts\google.dpapi` | Google Drive 授权与刷新凭据（Windows DPAPI `CurrentUser` 加密） |
 | `%LOCALAPPDATA%\CaptureToDrive\CloudAccounts\onedrive.dpapi` | OneDrive 授权与刷新凭据（Windows DPAPI `CurrentUser` 加密） |
-| `%LOCALAPPDATA%\CaptureToDrive\settings.json` | 归档模式、自动上传开关、本地副本目录及旧版同步目录设置 |
+| `%LOCALAPPDATA%\CaptureToDrive\settings.json` | 归档模式、自动开关、各家网盘的同步目录、本地副本目录及旧版同步目录设置 |
 | `%LOCALAPPDATA%\CaptureToDrive\Pending` | 仅在「仅保存到文件夹」模式下使用的本机磁盘队列 |
 
 从 v1.4.0 升级后，原有 `Pending` 队列不会自动直传到云端，界面会显示「查看原文件夹队列（N）」；切换到「仅保存到文件夹」后可继续按原同步目录逻辑处理。旧版文件夹模式的自动发现范围与恢复步骤见 [主文档](../../README.md#排查与恢复)。
@@ -41,6 +45,7 @@ dotnet run --project windows/CaptureToDrive.SmokeTests -c Release
 dotnet publish windows/CaptureToDrive/CaptureToDrive.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -o dist/windows
 ```
 
+- 在日常使用的桌面上可用 `dotnet run --project windows/CaptureToDrive.SmokeTests -c Release -- --no-clipboard` 跳过系统剪贴板和托盘测试。新网盘的窗口测试注入合成截图，使用临时目录。
 - 发布产物为 `dist/windows/CaptureToDrive.exe`（自包含单文件）。
 - 如需在构建期嵌入公开客户端 ID，可附加 `-p:OneDriveClientID=<GUID>`（以及需要时的 `-p:GoogleDriveClientID=<ID>`）；也支持运行时环境变量 `CAPTURE_TO_DRIVE_GOOGLE_CLIENT_ID`、`CAPTURE_TO_DRIVE_GOOGLE_CLIENT_SECRET`、`CAPTURE_TO_DRIVE_MICROSOFT_CLIENT_ID`。
 - 在 macOS / Linux 上可附加 `-p:EnableWindowsTargeting=true` 验证编译，但 WPF 界面、剪贴板、系统托盘和 DPAPI 真实凭据读写必须在 Windows 桌面环境复验。详见 [桌面验证指南](../../docs/verification.md)。
