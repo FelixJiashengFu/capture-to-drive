@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Win32.SafeHandles;
 
 namespace CaptureToDrive;
@@ -12,7 +13,7 @@ namespace CaptureToDrive;
 // Values 0–3 are persisted by v2.0. Keep the old folder queue at 3.
 internal enum ArchiveMode { Google = 0, OneDrive = 1, Both = 2, Folder = 3, BaiduPan, AliyunDrive, Weiyun }
 
-internal sealed record CaptureSettings(DriveTarget? Target = null, bool AutoUpload = true,
+internal sealed record CaptureSettings(DriveTarget? Target = null, [property: JsonRequired] bool AutoUpload = true,
     ArchiveMode Mode = ArchiveMode.Google, string? CopyFolder = null,
     string? BaiduPanFolder = null, string? AliyunDriveFolder = null, string? WeiyunFolder = null);
 
@@ -22,6 +23,7 @@ internal sealed record EnqueueResult(IReadOnlyList<string> Saved, IReadOnlyList<
 
 internal sealed class CaptureStore(string profile)
 {
+    private static readonly JsonSerializerOptions SettingsJson = new() { AllowDuplicateProperties = false };
     private readonly string _settingsPath = Path.Combine(profile, "settings.json");
     public string ProfileFolder => profile;
     public string PendingFolder { get; } = Path.Combine(profile, "Pending");
@@ -55,12 +57,16 @@ internal sealed class CaptureStore(string profile)
 
     public CaptureSettings ReadSettings()
     {
-        if (!File.Exists(_settingsPath))
+        // File.Exists also returns false for access errors. Only a missing file is a first launch.
+        string json;
+        try { json = File.ReadAllText(_settingsPath); }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
             return new CaptureSettings();
-
-        var settings = JsonSerializer.Deserialize<CaptureSettings>(File.ReadAllText(_settingsPath))
+        }
+        var settings = JsonSerializer.Deserialize<CaptureSettings>(json, SettingsJson)
             ?? throw new JsonException("The settings file is empty.");
-        if (!Enum.IsDefined(settings.Mode) || settings.CopyFolder is { } folder && !Path.IsPathFullyQualified(folder)
+        if (!Enum.IsDefined(settings.Mode) || settings.CopyFolder is { } folder && !SyncDrive.ValidPath(folder)
             || SyncDrive.Modes.Any(m => settings.SyncFolder(m) is { } path && !SyncDrive.ValidPath(path)))
             throw new JsonException("The archive destination is invalid.");
         if (settings.Target is { } target)
@@ -100,7 +106,7 @@ internal sealed class CaptureStore(string profile)
         + Directory.EnumerateFileSystemEntries(PendingFolder, "File-*").Count();
 
     public string? GetCopyFolderError(string path) =>
-        !Path.IsPathFullyQualified(path) || IsInternalDestination(path)
+        !SyncDrive.ValidPath(path) || IsInternalDestination(path)
             ? "请选择应用数据目录之外的本地副本文件夹。" : null;
 
     public string? GetSyncFolderError(string path)
@@ -142,36 +148,39 @@ internal sealed class CaptureStore(string profile)
         return fileName;
     }
 
-    public EnqueueResult EnqueueFiles(IReadOnlyList<string> sources)
+    public EnqueueResult EnqueueFiles(IReadOnlyList<string> sources) =>
+        EnqueuePreview(sources.Select(CloudSource.Inspect).ToArray());
+
+    public EnqueueResult EnqueuePreview(IReadOnlyList<CloudSource> sources)
     {
         List<string> saved = [];
         List<string> failed = [];
-        foreach (string source in sources)
+        foreach (var source in sources)
         {
             try { saved.Add(EnqueueFile(source)); }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                 or ArgumentException or NotSupportedException)
             {
-                failed.Add(source);
+                failed.Add(source.Path);
             }
         }
         return new EnqueueResult(saved, failed);
     }
 
-    private string EnqueueFile(string source)
+    private string EnqueueFile(CloudSource preview)
     {
-        if (!Path.IsPathFullyQualified(source) || !File.Exists(source))
-            throw new FileNotFoundException("The clipboard entry is not a readable file.");
-        string name = Path.GetFileName(source);
-        if (!IsFileName(name))
-            throw new IOException("The clipboard file name cannot be used at the destination.");
+        // A file missing on the original paste may become available on manual retry.
+        var source = preview.Length < 0 ? CloudSource.Inspect(preview.Path) : preview;
+        using var input = source.OpenVerified();
+        string name = Path.GetFileName(source.Path);
 
         Directory.CreateDirectory(PendingFolder);
         string staging = Path.Combine(PendingFolder, $".CaptureToDrive-{Guid.NewGuid():N}.tmp");
         Directory.CreateDirectory(staging);
         try
         {
-            WriteFile(Path.Combine(staging, "payload"), file => CopyFileTo(source, file), overwrite: false);
+            WriteFile(Path.Combine(staging, "payload"), file => input.CopyTo(file), overwrite: false);
+            source.VerifyRead(input);
             File.WriteAllText(Path.Combine(staging, "name"), name);
             Directory.Move(staging, Path.Combine(PendingFolder, $"File-{NewIdentifier()}"));
         }
@@ -423,6 +432,31 @@ internal sealed class CaptureStore(string profile)
             final = final[4..];
         return Path.TrimEndingDirectorySeparator(final);
     }
+
+    // FILE_ID_INFO distinguishes replacements that preserve length and last-write time.
+    // Some mounted providers have no file IDs. Preserve the size/time checks in that case.
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct FileIdentity(ulong Volume, Guid FileId);
+
+    internal static FileIdentity? IdentifyFile(string path)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        using var handle = CreateFileW(path, 0, FileShare.ReadWrite | FileShare.Delete,
+            IntPtr.Zero, FileMode.Open, 0, IntPtr.Zero);
+        return IdentifyFile(handle);
+    }
+
+    internal static FileIdentity? IdentifyFile(SafeFileHandle handle)
+    {
+        const int fileIdInfo = 0x12;
+        return !handle.IsInvalid && GetFileInformationByHandleEx(handle, fileIdInfo,
+            out var identity, Marshal.SizeOf<FileIdentity>()) ? identity : null;
+    }
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int infoClass,
+        out FileIdentity identity, int size);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern SafeFileHandle CreateFileW(string path, uint access, FileShare share,

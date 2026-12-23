@@ -5,6 +5,8 @@ namespace CaptureToDrive;
 // Preview records metadata only. After submission all destinations use the same private byte array.
 internal sealed record CloudSource(string Path, long Length, DateTime Modified)
 {
+    private CaptureStore.FileIdentity? Identity { get; init; }
+
     public static CloudSource Inspect(string path)
     {
         try
@@ -12,22 +14,34 @@ internal sealed record CloudSource(string Path, long Length, DateTime Modified)
             var info = new FileInfo(path);
             if (System.IO.Path.IsPathFullyQualified(path) && info.Exists && info.LinkTarget is null
                 && CaptureStore.IsFileName(info.Name))
-                return new(path, info.Length, info.LastWriteTimeUtc);
+                return new(path, info.Length, info.LastWriteTimeUtc) { Identity = CaptureStore.IdentifyFile(path) };
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException
             or ArgumentException or NotSupportedException) { }
         return new(path, -1, default);
     }
 
-    public CloudFile Snapshot(int budget)
+    public FileStream OpenVerified()
     {
         if (Length < 0 || this != Inspect(Path)) throw new IOException();
+        return File.OpenRead(Path);
+    }
+
+    public void VerifyRead(FileStream input)
+    {
+        if (input.Position != Length || input.Length != Length || this != Inspect(Path)
+            || (Identity is { } expected && CaptureStore.IdentifyFile(input.SafeFileHandle) != expected))
+            throw new IOException();
+    }
+
+    public CloudFile Snapshot(int budget)
+    {
         if (Length > budget) throw new CloudFailure(CloudArchive.ByteLimit);
-        using var input = File.OpenRead(Path);
+        using var input = OpenVerified();
         if (input.Length != Length) throw new IOException();
         byte[] bytes = new byte[(int)Length];
         input.ReadExactly(bytes);
-        if (input.Length != Length || this != Inspect(Path)) throw new IOException();
+        VerifyRead(input);
         return new CloudFile(Guid.NewGuid(), System.IO.Path.GetFileName(Path), "application/octet-stream", bytes);
     }
 }

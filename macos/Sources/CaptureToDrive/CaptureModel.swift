@@ -64,6 +64,9 @@ final class CaptureModel: ObservableObject {
             invalidSavedTarget = true
         }
         cloudEvents = cloud.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
+        if cloud.options.confirmedDestination == nil {
+            status = Status(title: "无法识别原归档目标，请重新选择。", needsAttention: true)
+        }
     }
 
     var destinationLabel: String {
@@ -90,7 +93,8 @@ final class CaptureModel: ObservableObject {
 
     var isFolder: Bool { cloud.options.destination == .folder }
     var isSync: Bool { cloud.options.destination.isSync }
-    var waitingInMemory: Int { cloud.pending.count + (!isFolder && readingImage ? 1 : 0) }
+    var needsDestination: Bool { cloud.options.confirmedDestination == nil }
+    var waitingInMemory: Int { cloud.pending.count + (readingImage ? 1 : 0) }
     var hasFolderItems: Bool { pending > 0 || queueStatus?.needsAttention == true }
     var canRetry: Bool { !cloud.pending.isEmpty || (isFolder && hasFolderItems) }
 
@@ -116,8 +120,9 @@ final class CaptureModel: ObservableObject {
     }
 
     func chooseDestination(_ mode: CloudDestination) {
-        guard !readingImage, cloud.connecting == nil, mode != cloud.options.destination else { return }
+        guard !readingImage, cloud.connecting == nil, mode != cloud.options.confirmedDestination else { return }
         cloud.options.select(mode)
+        cloud.clearSubmission()
         showingReceipt = false
         queueStatus = nil
         status = Status(title: "归档到 · \(mode.title)", detail: canUpload ? "预览尚未提交，请确认后手动提交。" : nil)
@@ -180,6 +185,7 @@ final class CaptureModel: ObservableObject {
     }
 
     private func setSelection(_ content: Selection.Content) {
+        cloud.clearSubmission()
         showingReceipt = false
         selection = Selection(content: content)
         currentQueued = false
@@ -206,8 +212,11 @@ final class CaptureModel: ObservableObject {
             return
         }
         currentQueued = true
+        // Keep the destination and preview stable until the disk queue owns the complete capture.
+        readingImage = true
         status = Status(title: selectedFiles.isEmpty ? "正在保存截图" : "正在保存文件")
         Task {
+            defer { readingImage = false }
             switch selection.content {
             case let .image(capture): await saveImage(capture.payload, for: selection.id)
             case let .files(files): await saveFiles(files, for: selection.id)
@@ -216,7 +225,6 @@ final class CaptureModel: ObservableObject {
     }
 
     private func stage(_ content: Selection.Content, for plan: CloudPlan) async {
-        cloud.beginSubmission()
         var errorMessage: String?
         var failed = [CloudSource]()
         switch content {
@@ -236,7 +244,10 @@ final class CaptureModel: ObservableObject {
                     errorMessage = (error as? CloudFailure)?.message ?? "部分文件无法读取。"
                 }
             }
-            if !failed.isEmpty { selection = Selection(content: .files(failed)) }
+            if !failed.isEmpty {
+                cloud.clearSubmission()
+                selection = Selection(content: .files(failed))
+            }
         }
         readingImage = false
         if let errorMessage {
@@ -255,7 +266,7 @@ final class CaptureModel: ObservableObject {
             let png = try await Task.detached(priority: .userInitiated) { try payload.encodedPNG() }.value
             let name = try await queue.enqueue(png)
             if selection?.id == id { status = Status(title: "截图已加入待上传队列", detail: name) }
-            await refresh()
+            await refreshFolders()
         } catch {
             guard selection?.id == id else { return }
             currentQueued = false
@@ -264,7 +275,7 @@ final class CaptureModel: ObservableObject {
     }
 
     private func saveFiles(_ files: [CloudSource], for id: UUID) async {
-        let report = await queue.enqueue(files: files.map(\.url))
+        let report = await queue.enqueue(previews: files)
         if selection?.id == id {
             if report.failed.isEmpty {
                 status = Status(title: "文件已加入待上传队列",
@@ -273,12 +284,12 @@ final class CaptureModel: ObservableObject {
                 let failed = Set(report.failed)
                 selection = Selection(content: .files(files.filter { failed.contains($0.url) }))
                 currentQueued = false
-                let hint = "请确认选择的是可读文件，并检查本机剩余空间。"
+                let hint = "请检查文件和磁盘空间。若文件已更改，请重新复制并粘贴。"
                 let detail = report.saved.isEmpty ? hint : "已保存 \(report.saved.count) 个。" + hint
                 status = Status(title: "\(report.failed.count) 个文件未能保存", detail: detail, needsAttention: true)
             }
         }
-        if !report.saved.isEmpty { await refresh() }
+        if !report.saved.isEmpty { await refreshFolders() }
     }
 
     func chooseCopyFolder() {
@@ -316,6 +327,7 @@ final class CaptureModel: ObservableObject {
     }
 
     func chooseFolder() {
+        guard !readingImage else { return }
         if isSync {
             chooseSyncFolder()
             return
@@ -379,6 +391,7 @@ final class CaptureModel: ObservableObject {
     }
 
     func rediscoverFolder() {
+        guard !readingImage else { return }
         preferences.removeObject(forKey: Self.targetKey)
         target = nil
         targetAvailable = false

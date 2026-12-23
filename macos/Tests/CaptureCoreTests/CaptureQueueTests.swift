@@ -81,6 +81,25 @@ final class CaptureQueueTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: output.appendingPathComponent(source.lastPathComponent)), bytes)
     }
 
+    func testFolderModeRejectsReplacedPreviewButRetriesMissingFile() async throws {
+        let root = try temporaryFolder()
+        let queue = CaptureQueue(profile: root.appendingPathComponent("Profile"))
+        let source = root.appendingPathComponent("changed.txt")
+        let missing = root.appendingPathComponent("offline.txt")
+        try Data([1]).write(to: source)
+        let previews = [CloudSource(source), CloudSource(missing)]
+        try Data([2]).write(to: source, options: .atomic)
+        let initial = await queue.enqueue(previews: previews)
+        XCTAssertEqual(initial.failed, [source, missing])
+        XCTAssertTrue(initial.saved.isEmpty)
+        try Data([3]).write(to: missing)
+        let retry = await queue.enqueue(previews: previews)
+        XCTAssertEqual(retry.failed, [source])
+        XCTAssertEqual(retry.saved, [missing.lastPathComponent])
+        let pending = try await queue.pendingCount()
+        XCTAssertEqual(pending, 1)
+    }
+
     func testCopiedFileWithADifferentSameNameIsArchivedSeparately() async throws {
         let root = try temporaryFolder()
         let output = root.appendingPathComponent("Drive")

@@ -262,6 +262,11 @@ private func verifyRetryClock(_ accounts: [CloudProvider: CloudAccount]) async t
     await queue.drain(accounts: accounts, send: transfer)
     try check(queue.pending.count == 1, "permission failure waits for manual retry")
     try check(queue.discardAll() == [item.id] && queue.pending.isEmpty, "discard volatile items without side effects")
+    try queue.enqueue(item, plan: plan)
+    await queue.drain(accounts: accounts, send: { _, _ in CloudReceipt(id: "ok", name: " ") })
+    try check(queue.pending.count == 1, "a receipt without a usable filename cannot release the payload")
+    await queue.drain(manual: true, accounts: accounts, send: transfer)
+    try check(queue.pending.isEmpty, "a valid receipt can finish a failed upload")
     for _ in 0..<64 { try queue.enqueue(CloudFile.screenshot(Data()), plan: plan) }
     do {
         try queue.enqueue(item, plan: plan)
@@ -290,4 +295,15 @@ private func verifyCloudDefaults() throws {
     try check(ArchiveOptions(preferences: defaults).copyFolder == nil, "turn off all further copies")
     try check(defaults.data(forKey: "driveTarget") == bytes && !defaults.bool(forKey: "autoUpload"),
               "cloud choices must not disturb the old local target or upload preference")
+    defaults.set("future-drive", forKey: "archiveDestination")
+    var unrecognized = ArchiveOptions(preferences: defaults)
+    try check(unrecognized.confirmedDestination == nil, "unknown saved destination must not authorize automatic Google upload")
+    let connected = [CloudProvider.google: CloudAccount(provider: .google, id: "connected", label: "Google")]
+    do {
+        _ = try unrecognized.makePlan(accounts: connected)
+        throw CheckFailed(condition: "unknown saved target cannot silently send to a connected account")
+    } catch is CloudFailure {}
+    unrecognized.select(.google)
+    _ = try unrecognized.makePlan(accounts: connected)
+    try check(ArchiveOptions(preferences: defaults).confirmedDestination == .google, "explicit selection restores the target")
 }

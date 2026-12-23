@@ -48,6 +48,15 @@ public struct CloudSource: Sendable {
             ? Version(info) : nil
     }
 
+    /// Keep large folder-mode files on disk. A file absent at preview can be retried when it appears.
+    func verifiedForDiskCopy() throws -> CloudSource {
+        let current = CloudSource(url)
+        guard let live = current.version, version == nil || version == live else {
+            throw CloudFailure("文件不可读或已发生变化，请重新复制并粘贴。")
+        }
+        return current
+    }
+
     public func snapshot(limit: Int) throws -> CloudFile {
         let invalid = CloudFailure("请选择可读取的普通文件。")
         let tooLarge = CloudFailure("超出内存队列的剩余空间（共 128 MiB）。请稍后重试或使用文件夹模式。")

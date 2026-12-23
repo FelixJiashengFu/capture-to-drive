@@ -7,7 +7,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using CaptureToDrive;
 
-internal static class Program
+internal static partial class Program
 {
     [STAThread]
     private static int Main(string[] args)
@@ -38,6 +38,7 @@ internal static class Program
         var root = Directory.CreateTempSubdirectory("CaptureToDrive-");
         try
         {
+            await VerifyDesktopRecoveryAsync(root.FullName);
             await CloudArchiveChecks.RunAsync();
             await CloudAuthChecks.RunAsync();
             await CloudUploadChecks.RunAsync();

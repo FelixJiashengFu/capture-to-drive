@@ -42,7 +42,8 @@ struct CaptureView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text("截图归档").font(.system(size: 25, weight: .semibold))
-                Text(model.isSync ? "截图和文件 · 通过网盘客户端同步" :
+                Text(model.needsDestination ? "请选择归档目标" :
+                     model.isSync ? "截图和文件 · 通过网盘客户端同步" :
                      model.isFolder ? "归档到本机或同步文件夹" : "截图和文件 · 直接上传到云盘")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
@@ -58,7 +59,7 @@ struct CaptureView: View {
                     }
                     .help("打开网盘网页版")
                 }
-            } else {
+            } else if !model.needsDestination {
                 ForEach(model.cloud.options.destination.providers, id: \.self) { provider in
                     Button { model.openWeb(provider) } label: {
                         Label(provider.title, systemImage: "arrow.up.right")
@@ -145,8 +146,10 @@ struct CaptureView: View {
                     .font(.callout).foregroundStyle(.secondary)
                     .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 Button(model.target == nil ? "选择文件夹…" : "更改文件夹…", action: model.chooseFolder)
+                    .disabled(model.readingImage)
                 if model.canRediscover {
                     Button("重新自动查找", action: model.rediscoverFolder)
+                        .disabled(model.readingImage)
                 }
                 if !model.targetAvailable {
                     Button("打开 Google Drive 桌面版", action: model.openDesktopDrive)
@@ -154,7 +157,7 @@ struct CaptureView: View {
             } else if model.isSync {
                 SyncFolderControls(model: model)
                     .id(model.cloud.options.destination)
-            } else {
+            } else if !model.needsDestination {
                 CloudControls(model: model)
             }
         }

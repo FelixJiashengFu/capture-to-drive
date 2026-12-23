@@ -70,8 +70,7 @@ final class CloudSession: ObservableObject {
 
     func makePlan() throws -> CloudPlan {
         guard !restoring, connecting == nil else { throw CloudFailure("请等账号连接完成后再提交。") }
-        return try CloudPlan(destination: options.destination, accounts: accounts.filter { accountErrors[$0.key] == nil },
-                             copyFolder: options.destination.isSync ? nil : options.copyFolder, syncFolder: options.syncFolder)
+        return try options.makePlan(accounts: accounts.filter { accountErrors[$0.key] == nil })
     }
 
     // An older job for a different destination can finish while this preview is being saved.
@@ -79,7 +78,7 @@ final class CloudSession: ObservableObject {
         pending.first(where: { submissionIDs.contains($0.id) }) ?? latest
     }
 
-    func beginSubmission() {
+    func clearSubmission() {
         submissionIDs.removeAll()
         latest = nil
     }
