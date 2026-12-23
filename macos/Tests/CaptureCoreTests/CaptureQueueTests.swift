@@ -288,8 +288,7 @@ final class CaptureQueueTests: XCTestCase {
     }
 
     func testSyncSuggestionsAreSpecificToTheChosenDestination() throws {
-        // Directory enumeration on macOS resolves the temporary root's /var → /private/var alias.
-        let home = try temporaryFolder().resolvingSymlinksInPath()
+        let home = try temporaryFolder()
         let volumes = home.appendingPathComponent("Volumes")
         let baidu = home.appendingPathComponent("Library/CloudStorage/BaiduNetdisk-account")
         let ali = volumes.appendingPathComponent("阿里云盘")
@@ -300,13 +299,19 @@ final class CaptureQueueTests: XCTestCase {
         }
         try FileManager.default.createSymbolicLink(at: home.appendingPathComponent("百度网盘"), withDestinationURL: baidu)
         try Data([1]).write(to: home.appendingPathComponent("Weiyun"))
-        func matches(_ mode: CloudDestination) -> [String] {
-            DriveDiscovery.suggestions(for: mode, home: home, volumes: volumes).map(\.path)
+        // Enumerated paths may start with /private/var while the test fixture uses /var.
+        // Compare device and inode, keeping the exact count and rejecting links in place of the directory.
+        func identity(_ url: URL) throws -> [NSNumber] {
+            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+            XCTAssertEqual(attributes[.type] as? FileAttributeType, .typeDirectory)
+            return [try XCTUnwrap(attributes[.systemNumber] as? NSNumber),
+                    try XCTUnwrap(attributes[.systemFileNumber] as? NSNumber)]
         }
-        XCTAssertEqual(matches(.baiduPan), [baidu.path])
-        XCTAssertEqual(matches(.aliPan), [ali.path])
-        XCTAssertEqual(matches(.weiyun), [weiyun.path])
-        XCTAssertTrue(matches(.folder).isEmpty)
+        for (mode, expected) in [(CloudDestination.baiduPan, baidu), (.aliPan, ali), (.weiyun, weiyun)] {
+            let matches = DriveDiscovery.suggestions(for: mode, home: home, volumes: volumes)
+            XCTAssertEqual(try matches.map(identity), [try identity(expected)])
+        }
+        XCTAssertTrue(DriveDiscovery.suggestions(for: .folder, home: home, volumes: volumes).isEmpty)
     }
 
     private func temporaryFolder() throws -> URL {
