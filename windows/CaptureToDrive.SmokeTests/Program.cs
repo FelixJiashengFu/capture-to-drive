@@ -10,7 +10,7 @@ using CaptureToDrive;
 internal static class Program
 {
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Resources.MergedDictionaries.Add(new ResourceDictionary
@@ -21,7 +21,7 @@ internal static class Program
         {
             try
             {
-                await VerifyAsync();
+                await VerifyAsync(useClipboard: !args.Contains("--no-clipboard"));
                 app.Shutdown();
             }
             catch (Exception error)
@@ -33,7 +33,7 @@ internal static class Program
         return app.Run();
     }
 
-    private static async Task VerifyAsync()
+    private static async Task VerifyAsync(bool useClipboard)
     {
         var root = Directory.CreateTempSubdirectory("CaptureToDrive-");
         try
@@ -41,10 +41,16 @@ internal static class Program
             await CloudArchiveChecks.RunAsync();
             await CloudAuthChecks.RunAsync();
             await CloudUploadChecks.RunAsync();
-            await VerifyCloudPreviewAndTrayExitAsync(root.FullName);
+            await VerifySyncWindowAsync(root.FullName);
             VerifyOfflineAndCollision(root.FullName);
             VerifyQueueIsolation(root.FullName);
             VerifyPublishedAlternateRetry(root.FullName);
+            if (!useClipboard)
+            {
+                Console.WriteLine("Skipping system clipboard and tray scenarios (--no-clipboard).");
+                return;
+            }
+            await VerifyCloudPreviewAndTrayExitAsync(root.FullName);
             await VerifyClipboardAndTrayAsync(root.FullName);
             await VerifyRetryAfterDiscoveryFailureAsync(root.FullName);
             await VerifyTrayExitDuringWorkAsync(root.FullName);
@@ -151,6 +157,69 @@ internal static class Program
             && File.ReadAllText(Path.Combine(other, "recovery.txt")) == "keep",
             "A retry must recognize the previously published alternate when the original name is now free.");
         Console.WriteLine("Passed repeat submission after publication and before queue cleanup.");
+    }
+
+    private static async Task VerifySyncWindowAsync(string root)
+    {
+        var store = new CaptureStore(Path.Combine(root, "sync-ui-profile"));
+        var settings = new CaptureSettings(Mode: ArchiveMode.BaiduPan);
+        foreach (var target in SyncDrive.Modes)
+            settings = settings.WithSyncFolder(target, Directory.CreateDirectory(Path.Combine(root, target.ToString())).FullName);
+        store.SaveSettings(settings);
+        var image = BitmapSource.Create(2, 1, 96, 96, PixelFormats.Bgr24, null, new byte[] { 0, 0, 255, 255, 0, 0 }, 6);
+        image.Freeze();
+        var window = new MainWindow(store, () => throw new InvalidOperationException("Unexpected Google discovery"),
+            confirmExit: _ => true, readClipboard: () => Task.FromResult<ClipboardEntry?>(new(image, [])))
+        {
+            ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual,
+            Left = -10000, Top = -10000
+        };
+        window.Show();
+        try
+        {
+            var picker = (ComboBox)window.FindName("ModePicker");
+            var paste = (Button)window.FindName("PasteButton");
+            var upload = (Button)window.FindName("UploadButton");
+            var web = (Button)window.FindName("SyncWeb");
+            var clear = (Button)window.FindName("ClearSyncButton");
+            var status = (TextBlock)window.FindName("StatusTitle");
+            var automatic = (System.Windows.Controls.Primitives.ToggleButton)window.FindName("AutomaticToggle");
+            await UntilAsync(() => paste.IsEnabled && clear.IsVisible, "initial sync mode");
+            foreach (var target in SyncDrive.Modes)
+            {
+                picker.SelectedValue = target.ToString();
+                await UntilAsync(() => paste.IsEnabled && store.ReadSettings().Mode == target, "personal drive switch");
+                Require(web.IsVisible && web.Content.ToString()!.Contains(target.SyncName())
+                    && !((UIElement)window.FindName("CopyToggle")).IsVisible
+                    && !((UIElement)window.FindName("GoogleWeb")).IsVisible
+                    && !((UIElement)window.FindName("OneWeb")).IsVisible && automatic.IsChecked == true,
+                    "Sync targets must show their own controls without OAuth links or copy settings.");
+                paste.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await UntilAsync(() => status.Text.Contains(target.SyncName()) && status.Text.StartsWith("已写入")
+                    && clear.IsEnabled, "client folder acknowledgement");
+                string png = Directory.GetFiles(settings.SyncFolder(target)!, "Screenshot-*.png").Single();
+                using var stream = File.OpenRead(png);
+                var decoder = new PngBitmapDecoder(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                Require(decoder.Frames[0].PixelWidth == 2 && decoder.Frames[0].PixelHeight == 1,
+                    "Sync output must preserve original PNG dimensions.");
+            }
+            clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(() => paste.IsEnabled && !clear.IsVisible, "unlink sync folder");
+            paste.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(() => paste.IsEnabled && upload.IsEnabled, "preview with no associated folder");
+            Require(status.Text == "仅预览，尚未提交" && store.ReadSettings().WeiyunFolder is null
+                && store.ReadSettings().BaiduPanFolder == settings.BaiduPanFolder
+                && Directory.GetFiles(settings.WeiyunFolder!).Length == 1, "Unlinking must preserve existing files.");
+            picker.SelectedValue = ArchiveMode.BaiduPan.ToString();
+            await UntilAsync(() => paste.IsEnabled && clear.IsVisible, "return to a mapped sync folder");
+            Require(upload.IsEnabled && Directory.GetFiles(settings.BaiduPanFolder!).Length == 1,
+                "Switching providers must not submit a previous preview.");
+            upload.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(() => Directory.GetFiles(settings.BaiduPanFolder!, "*.png").Length == 2 && clear.IsEnabled,
+                "manual save in selected folder");
+        }
+        finally { window.ExitFromTray(); }
+        Console.WriteLine("Passed WPF sync target selection, PNG paste, local receipt, unlink and manual resubmission.");
     }
 
     private static async Task VerifyCloudPreviewAndTrayExitAsync(string root)

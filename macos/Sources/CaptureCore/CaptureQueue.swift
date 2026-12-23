@@ -119,10 +119,22 @@ public actor CaptureQueue {
 
     /// Local copies are an explicit extra destination, never staged in the legacy Pending folder.
     public func saveCopy(_ file: CloudFile, in folder: URL) throws -> String {
+        try writeSnapshot(file, in: folder, kind: "本地副本")
+    }
+
+    /// A successful write acknowledges the local file only. The provider's client handles synchronization.
+    public func saveSync(_ file: CloudFile, in folder: URL) throws -> String {
+        guard folder.resolvingSymlinksInPath().standardizedFileURL.path == folder.standardizedFileURL.path else {
+            throw CloudFailure("同步目录的实际位置已改变，请恢复原目录后重试。")
+        }
+        return try writeSnapshot(file, in: folder, kind: "同步")
+    }
+
+    private func writeSnapshot(_ file: CloudFile, in folder: URL, kind: String) throws -> String {
         let target = DriveTarget(root: folder, useArchiveSubfolder: false)
         guard isSafeFileName(file.name), permitsDestination(target),
               (try? itemType(at: target.folder)) == .typeDirectory else {
-            throw CloudFailure("本地副本目录不可用，请恢复原目录后重试。", retryable: true)
+            throw CloudFailure("\(kind)目录不可用，请恢复原目录后重试。", retryable: true)
         }
         let suffix = file.id.uuidString.lowercased().suffix(12)
         let candidates = [file.name, Self.alternateName(file.name, id: suffix)]
@@ -134,9 +146,9 @@ public actor CaptureQueue {
                 return name
             }
         } catch {
-            throw CloudFailure("副本写入失败，请检查原目录的空间和权限。", retryable: true)
+            throw CloudFailure("\(kind)目录写入失败，请检查原目录的空间和权限。", retryable: true)
         }
-        throw CloudFailure("副本目录有同名文件，未覆盖。请移走冲突文件后重试。")
+        throw CloudFailure("\(kind)目录有同名文件，未覆盖。请移走冲突文件后重试。")
     }
 
     public func submit(to target: DriveTarget?) throws -> SyncResult {

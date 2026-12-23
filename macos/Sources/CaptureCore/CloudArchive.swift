@@ -3,10 +3,14 @@ import Foundation
 public enum CloudOutput: Sendable, Equatable {
     case cloud(CloudAccount)
     case copy(URL)
+    case sync(CloudDestination, URL)
 
     public var title: String {
-        if case let .cloud(account) = self { return account.provider.title }
-        return "本地副本"
+        switch self {
+        case .cloud(let account): return account.provider.title
+        case .copy: return "本地副本"
+        case .sync(let mode, _): return mode.title + "同步文件夹"
+        }
     }
 }
 
@@ -14,8 +18,17 @@ public enum CloudOutput: Sendable, Equatable {
 public struct CloudPlan: Sendable {
     fileprivate let outputs: [CloudOutput]
 
-    public init(destination: CloudDestination, accounts: [CloudProvider: CloudAccount], copyFolder: URL? = nil) throws {
+    public init(destination: CloudDestination, accounts: [CloudProvider: CloudAccount], copyFolder: URL? = nil,
+                syncFolder: URL? = nil) throws {
         guard destination != .folder else { throw CloudFailure("请使用文件夹归档。") }
+        if destination.isSync {
+            guard let syncFolder, syncFolder.isFileURL else {
+                throw CloudFailure("请先选择 \(destination.title) 的同步或备份文件夹，再提交预览中的内容。")
+            }
+            // No OAuth destination or optional direct-upload copy applies to a sync folder.
+            outputs = [.sync(destination, syncFolder.standardizedFileURL)]
+            return
+        }
         var targets: [CloudOutput] = try destination.providers.map { provider in
             guard let account = accounts[provider], account.provider == provider, !account.id.isEmpty else {
                 throw CloudFailure("请先连接 \(provider.title)，再提交预览中的内容。", requiresLogin: true)
@@ -116,7 +129,22 @@ public final class CloudArchive {
         return ids
     }
 
-    public func drain(manual: Bool = false, accounts: [CloudProvider: CloudAccount], send: @escaping Send,
+    /// Pause immediately so unlinking and restoring before the next timer tick still needs manual confirmation.
+    public func pauseSync(_ mode: CloudDestination, currentFolder: URL?) {
+        guard !running else { return }
+        for item in items {
+            for index in item.progress.parts.indices {
+                let part = item.progress.parts[index]
+                guard case .sync(let service, let folder) = part.output, service == mode,
+                      folder.path != currentFolder?.path, !part.succeeded else { continue }
+                item.progress.parts[index].finish(.failure(CloudFailure("同步文件夹已更改，请恢复原目录并手动重试。")),
+                                                  now: clock())
+            }
+        }
+    }
+
+    public func drain(manual: Bool = false, accounts: [CloudProvider: CloudAccount],
+                      syncFolders: [CloudDestination: URL] = [:], send: @escaping Send,
                       changed: @MainActor (CloudProgress) async -> Void = { _ in }) async {
         guard !running else { return }
         running = true
@@ -138,6 +166,10 @@ public final class CloudArchive {
                     group.addTask {
                         if case let .cloud(account) = output, !account.matches(accounts[account.provider]) {
                             return (index, .failure(CloudFailure("请重新连接原账号后重试。", requiresLogin: true)))
+                        }
+                        if case let .sync(mode, folder) = output,
+                           syncFolders[mode]?.standardizedFileURL.path != folder.path {
+                            return (index, .failure(CloudFailure("请重新选择 \(mode.title) 提交时的原文件夹后手动重试。")))
                         }
                         do {
                             let receipt = try await send(file, output)

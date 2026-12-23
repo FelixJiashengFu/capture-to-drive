@@ -35,7 +35,11 @@ struct MenuBarCaptureView: View {
             }
             Divider()
             DestinationPicker(model: model).controlSize(.regular)
-            if !model.isFolder && !model.cloud.ready {
+            if model.isSync && !model.cloud.ready {
+                Button("选择同步文件夹…", action: chooseFolder)
+                    .disabled(model.readingImage || model.cloud.busy)
+                    .controlSize(.regular)
+            } else if !model.isFolder && !model.cloud.ready {
                 Button("在主窗口连接云盘…", action: openMainWindow)
                     .controlSize(.regular)
             }
@@ -59,10 +63,11 @@ struct MenuBarCaptureView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("截图归档").font(.headline).accessibilityAddTraits(.isHeader)
                 Label {
-                    Text(model.isFolder ? (model.targetAvailable ? "文件夹可用" : "文件夹待连接")
+                    Text(model.isSync ? (model.cloud.ready ? "由网盘客户端同步" : "待选择同步文件夹")
+                         : model.isFolder ? (model.targetAvailable ? "文件夹可用" : "文件夹待连接")
                          : model.cloud.options.copyFolder == nil ? "仅传云端" : "直传并保留本地副本")
                 } icon: {
-                    Image(systemName: model.isFolder ? "folder" : "icloud.and.arrow.up")
+                    Image(systemName: model.isFolder || model.isSync ? "folder" : "icloud.and.arrow.up")
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -95,6 +100,15 @@ struct MenuBarCaptureView: View {
                     Button(action: model.openDesktopDrive) {
                         Label("打开 Drive 桌面版", systemImage: "externaldrive")
                     }
+                }
+            } else if model.isSync {
+                Button(model.cloud.ready ? "更改同步文件夹…" : "选择同步文件夹…", action: chooseFolder)
+                    .disabled(model.readingImage || model.cloud.busy)
+                if model.cloud.ready {
+                    Button("打开同步文件夹", action: model.openFolder)
+                }
+                if let website = model.cloud.options.destination.website {
+                    Link("打开\(model.cloud.options.destination.title)网页版", destination: website)
                 }
             } else {
                 ForEach(model.cloud.options.destination.providers, id: \.self) { provider in

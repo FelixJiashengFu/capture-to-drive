@@ -38,7 +38,8 @@ internal sealed record CloudImport(IReadOnlyList<Guid> Ids, IReadOnlyList<CloudS
 }
 
 internal sealed record CloudOutcome(CloudAccount? Account, string Destination, string? SavedName = null,
-    Uri? WebUrl = null, string? Error = null, bool AutoRetry = false, bool RequiresLogin = false)
+    Uri? WebUrl = null, string? Error = null, bool AutoRetry = false, bool RequiresLogin = false,
+    ArchiveMode? SyncMode = null)
 {
     public CloudProvider? Provider => Account?.Provider;
     public bool Matches(CloudAccount? current) => Account is not null
@@ -50,9 +51,11 @@ internal sealed record CloudReport(Guid Id, string FileName, IReadOnlyList<Cloud
     public bool Complete => Targets.All(t => t.SavedName is not null);
 
     // A delayed receipt belongs to a specific paste and account set, never just a filename.
-    public bool BelongsTo(CloudImport? selection, IReadOnlyList<CloudAccount?> accounts) =>
+    public bool BelongsTo(CloudImport? selection, IReadOnlyList<CloudAccount?> accounts, CaptureSettings? settings = null) =>
         selection?.Ids.Contains(Id) == true && Targets.Count(t => t.Account is not null) == accounts.Count
-        && Targets.All(target => target.Account is null || accounts.Any(target.Matches));
+        && Targets.All(target => target.SyncMode is { } mode
+            ? settings?.Mode == mode && SyncDrive.SameFolder(target.Destination, settings.SyncFolder(mode))
+            : target.Account is null || accounts.Any(target.Matches));
 }
 
 internal sealed class CloudArchive
@@ -69,9 +72,9 @@ internal sealed class CloudArchive
     private readonly TimeProvider _clock;
     private readonly List<Item> _pending = [];
 
-    private sealed class Branch(CloudAccount? account, string destination)
+    private sealed class Branch(CloudAccount? account, string destination, ArchiveMode? syncMode = null)
     {
-        public CloudOutcome Outcome { get; set; } = new(account, destination);
+        public CloudOutcome Outcome { get; set; } = new(account, destination, SyncMode: syncMode);
         public DateTimeOffset? Next { get; set; } = DateTimeOffset.MinValue;
         public int Failures { get; set; }
     }
@@ -118,7 +121,10 @@ internal sealed class CloudArchive
         Action<Stream>? encodePng = null)
     {
         CloudProvider[] services = Providers(settings.Mode);
-        if (services.Length == 0) throw new CloudFailure("请选择要上传的网盘。");
+        string? syncFolder = settings.SyncFolder(settings.Mode);
+        if (settings.Mode.IsSync() && syncFolder is null)
+            throw new CloudFailure($"请先选择{settings.Mode.SyncName()}的同步文件夹，再手动提交预览。");
+        if (services.Length == 0 && syncFolder is null) throw new CloudFailure("请选择要上传的网盘。");
         var accounts = new List<CloudAccount>();
         foreach (var provider in services)
         {
@@ -131,7 +137,8 @@ internal sealed class CloudArchive
         void Add(CloudFile file)
         {
             var branches = accounts.Select(a => new Branch(a, a.Label)).ToList();
-            if (settings.CopyFolder is { } folder) branches.Add(new Branch(null, folder));
+            if (syncFolder is not null) branches.Add(new Branch(null, syncFolder, settings.Mode));
+            else if (settings.CopyFolder is { } folder) branches.Add(new Branch(null, folder));
             _pending.Add(new Item(file, branches));
             ids.Add(file.Id);
             budget -= file.Data.Length;
@@ -179,6 +186,19 @@ internal sealed class CloudArchive
             if (branch.Outcome.Error is not null) branch.Next = DateTimeOffset.MinValue;
     }
 
+    // Cancel the automatic retry immediately, even if the original path is re-linked before the next tick.
+    public void PauseSync(ArchiveMode mode, string? folder)
+    {
+        foreach (var branch in _pending.SelectMany(item => item.Branches))
+        {
+            var outcome = branch.Outcome;
+            if (outcome.SyncMode != mode || outcome.SavedName is not null || SyncDrive.SameFolder(outcome.Destination, folder))
+                continue;
+            branch.Next = null;
+            branch.Outcome = outcome with { Error = "同步文件夹已更改，请恢复原目录并手动重试。", AutoRetry = false };
+        }
+    }
+
     public void DiscardPending()
     {
         foreach (var item in _pending) _forget(item.File.Id);
@@ -205,14 +225,16 @@ internal sealed class CloudArchive
 
     private async Task DeliverAsync(CloudFile file, Branch branch)
     {
-        var result = new CloudOutcome(branch.Outcome.Account, branch.Outcome.Destination);
+        var result = new CloudOutcome(branch.Outcome.Account, branch.Outcome.Destination, SyncMode: branch.Outcome.SyncMode);
         branch.Next = null;
         branch.Outcome = result;
         try
         {
             if (result.Account is not { } account)
             {
-                string name = await Task.Run(() => _store.SaveCopy(file, result.Destination));
+                string name = await Task.Run(() => result.SyncMode is { } mode
+                    ? _store.SaveToSyncFolder(file, mode, result.Destination)
+                    : _store.SaveCopy(file, result.Destination));
                 branch.Outcome = result with { SavedName = name };
                 return;
             }
@@ -238,7 +260,8 @@ internal sealed class CloudArchive
             bool retry = failure is { Retryable: true, RequiresLogin: false }
                 || error is IOException or TimeoutException or System.Net.Http.HttpRequestException;
             if (retry) branch.Next = _clock.GetUtcNow().AddSeconds(Math.Min(300, 12 << Math.Min(5, branch.Failures++)));
-            string hint = result.Account is null ? "请检查原副本文件夹和写入权限。" : "请检查网盘连接后重试。";
+            string hint = result.SyncMode is { } mode ? $"请检查{mode.SyncName()}同步文件夹和写入权限。"
+                : result.Account is null ? "请检查原副本文件夹和写入权限。" : "请检查网盘连接后重试。";
             branch.Outcome = result with { Error = failure?.Message ?? hint, AutoRetry = retry,
                 RequiresLogin = failure?.RequiresLogin == true };
         }

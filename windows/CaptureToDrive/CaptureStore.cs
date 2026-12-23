@@ -9,10 +9,12 @@ using Microsoft.Win32.SafeHandles;
 
 namespace CaptureToDrive;
 
-internal enum ArchiveMode { Google, OneDrive, Both, Folder }
+// Values 0–3 are persisted by v2.0. Keep the old folder queue at 3.
+internal enum ArchiveMode { Google = 0, OneDrive = 1, Both = 2, Folder = 3, BaiduPan, AliyunDrive, Weiyun }
 
 internal sealed record CaptureSettings(DriveTarget? Target = null, bool AutoUpload = true,
-    ArchiveMode Mode = ArchiveMode.Google, string? CopyFolder = null);
+    ArchiveMode Mode = ArchiveMode.Google, string? CopyFolder = null,
+    string? BaiduPanFolder = null, string? AliyunDriveFolder = null, string? WeiyunFolder = null);
 
 internal sealed record SyncResult(int Remaining, IReadOnlyList<string> Submitted, string? Error = null,
     bool TargetAvailable = false);
@@ -58,7 +60,8 @@ internal sealed class CaptureStore(string profile)
 
         var settings = JsonSerializer.Deserialize<CaptureSettings>(File.ReadAllText(_settingsPath))
             ?? throw new JsonException("The settings file is empty.");
-        if (!Enum.IsDefined(settings.Mode) || settings.CopyFolder is { } folder && !Path.IsPathFullyQualified(folder))
+        if (!Enum.IsDefined(settings.Mode) || settings.CopyFolder is { } folder && !Path.IsPathFullyQualified(folder)
+            || SyncDrive.Modes.Any(m => settings.SyncFolder(m) is { } path && !SyncDrive.ValidPath(path)))
             throw new JsonException("The archive destination is invalid.");
         if (settings.Target is { } target)
         {
@@ -80,9 +83,12 @@ internal sealed class CaptureStore(string profile)
     {
         if (settings.Mode == ArchiveMode.Folder && settings.Target is { } target && GetDestinationError(target) is { } error)
             throw new InvalidOperationException(error);
-        if (settings.Mode != ArchiveMode.Folder && settings.CopyFolder is { } folder
+        if (!settings.Mode.IsSync() && settings.Mode != ArchiveMode.Folder && settings.CopyFolder is { } folder
             && GetCopyFolderError(folder) is { } copyError)
             throw new InvalidOperationException(copyError);
+        if (settings.Mode.IsSync() && settings.SyncFolder(settings.Mode) is { } path
+            && (!SyncDrive.ValidPath(path) || IsInternalDestination(path)))
+            throw new InvalidOperationException(InternalDestinationMessage);
 
         Directory.CreateDirectory(profile);
         WriteFile(_settingsPath, file => JsonSerializer.Serialize(file, settings), overwrite: true);
@@ -96,6 +102,27 @@ internal sealed class CaptureStore(string profile)
     public string? GetCopyFolderError(string path) =>
         !Path.IsPathFullyQualified(path) || IsInternalDestination(path)
             ? "请选择应用数据目录之外的本地副本文件夹。" : null;
+
+    public string? GetSyncFolderError(string path)
+    {
+        if (!SyncDrive.ValidPath(path) || IsInternalDestination(path)) return InternalDestinationMessage;
+        return Directory.Exists(path) ? null : "同步文件夹不可用，请检查客户端或挂载位置。";
+    }
+
+    // Re-check the original service's binding even if the picker now shows a different service.
+    public string SaveToSyncFolder(CloudFile file, ArchiveMode mode, string folder)
+    {
+        if (!mode.IsSync()) throw new ArgumentOutOfRangeException(nameof(mode));
+        if (!SyncDrive.SameFolder(folder, ReadSettings().SyncFolder(mode)))
+            throw new CloudFailure($"请重新关联原来的{mode.SyncName()}同步文件夹后重试。");
+        if (!SyncDrive.ValidPath(folder) || IsInternalDestination(folder))
+            throw new CloudFailure(InternalDestinationMessage);
+        if (!Directory.Exists(folder))
+            throw new CloudFailure($"{mode.SyncName()}同步文件夹暂不可用，内容仍在内存中。", retryable: true);
+        if (!SyncDrive.SameFolder(folder, ResolveFolder(folder)))
+            throw new CloudFailure("同步目录的实际位置已改变，请恢复原目录后重试。");
+        return SaveCopy(file, folder);
+    }
 
     public string SaveCopy(CloudFile file, string folder)
     {
@@ -354,7 +381,7 @@ internal sealed class CaptureStore(string profile)
         || path.StartsWith(Path.EndsInDirectorySeparator(parent) ? parent : parent + Path.DirectorySeparatorChar,
             StringComparison.OrdinalIgnoreCase);
 
-    private static string ResolveFolder(string path)
+    internal static string ResolveFolder(string path)
     {
         var folder = new DirectoryInfo(Path.GetFullPath(path));
         if (folder.Parent is not { } parent)

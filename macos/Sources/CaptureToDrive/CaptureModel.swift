@@ -89,26 +89,29 @@ final class CaptureModel: ObservableObject {
     var canUpload: Bool { selection != nil && !currentQueued && !readingImage }
 
     var isFolder: Bool { cloud.options.destination == .folder }
+    var isSync: Bool { cloud.options.destination.isSync }
     var waitingInMemory: Int { cloud.pending.count + (!isFolder && readingImage ? 1 : 0) }
     var hasFolderItems: Bool { pending > 0 || queueStatus?.needsAttention == true }
     var canRetry: Bool { !cloud.pending.isEmpty || (isFolder && hasFolderItems) }
 
     var displayStatus: Status {
-        if showingReceipt, let report = cloud.pending.first ?? cloud.latest {
+        if showingReceipt, let report = cloud.submissionReport {
             return report.status(count: cloud.pending.count)
         }
         return status
     }
 
     var extraStatus: Status? {
-        if !showingReceipt, let waiting = cloud.pending.first { return waiting.status(count: cloud.pending.count) }
+        if let waiting = cloud.pending.first, !showingReceipt || waiting.id != cloud.submissionReport?.id {
+            return waiting.status(count: cloud.pending.count)
+        }
         return isFolder ? queueStatus : nil
     }
 
     var retryCount: Int { cloud.pending.count + (isFolder ? pending : 0) }
 
     var uploadTitle: String {
-        if isFolder { return selectedFiles.isEmpty ? "保存这张截图" : "保存文件" }
+        if isFolder || isSync { return selectedFiles.isEmpty ? "保存这张截图" : "保存文件" }
         return selectedFiles.isEmpty ? "上传这张截图" : "上传文件"
     }
 
@@ -194,10 +197,11 @@ final class CaptureModel: ObservableObject {
                 let plan = try cloud.makePlan()
                 currentQueued = true
                 readingImage = true
-                status = Status(title: "正在准备直传")
+                status = Status(title: isSync ? "正在准备写入同步文件夹" : "正在准备直传")
                 Task { await stage(selection.content, for: plan) }
             } catch {
-                status = Status(title: "尚未上传", detail: (error as? CloudFailure)?.message ?? "请检查云盘连接。", needsAttention: true)
+                status = Status(title: isSync ? "尚未保存" : "尚未上传",
+                                detail: (error as? CloudFailure)?.message ?? "请检查云盘连接。", needsAttention: true)
             }
             return
         }
@@ -212,6 +216,7 @@ final class CaptureModel: ObservableObject {
     }
 
     private func stage(_ content: Selection.Content, for plan: CloudPlan) async {
+        cloud.beginSubmission()
         var errorMessage: String?
         var failed = [CloudSource]()
         switch content {
@@ -311,6 +316,10 @@ final class CaptureModel: ObservableObject {
     }
 
     func chooseFolder() {
+        if isSync {
+            chooseSyncFolder()
+            return
+        }
         let picker = NSOpenPanel()
         picker.title = "选择本机或同步文件夹"
         picker.prompt = "选择"
@@ -328,6 +337,45 @@ final class CaptureModel: ObservableObject {
         select(destination)
         status = Status(title: "同步文件夹已设置")
         Task { await refresh() }
+    }
+
+    func chooseSyncFolder(startingAt suggestion: URL? = nil) {
+        let destination = cloud.options.destination
+        guard destination.isSync, !readingImage, !cloud.busy else { return }
+        let picker = NSOpenPanel()
+        picker.title = "选择\(destination.title)同步文件夹"
+        picker.prompt = "使用此文件夹"
+        var message = "请选择已启用\(destination.title)同步、备份或挂载的目录。普通目录不会自动上传。"
+        if cloud.pending.contains(where: { $0.syncTarget?.destination == destination }) {
+            message += "\n更改目录后，未完成的任务需选回原目录才能重试。"
+        }
+        picker.message = message
+        picker.canChooseFiles = false
+        picker.canChooseDirectories = true
+        picker.allowsMultipleSelection = false
+        picker.canCreateDirectories = false
+        picker.directoryURL = suggestion ?? cloud.options.syncFolder
+        guard picker.runModal() == .OK, let selection = picker.url, !readingImage, !cloud.busy,
+              cloud.options.destination == destination else { return }
+        let folder = selection.resolvingSymlinksInPath().standardizedFileURL
+        showingReceipt = false
+        let target = DriveTarget(root: folder, useArchiveSubfolder: false)
+        guard target.isAvailable, queue.permitsDestination(target) else {
+            status = Status(title: "同步文件夹不可用", detail: "请选择应用数据目录之外的现有文件夹。", needsAttention: true)
+            return
+        }
+        cloud.setSyncFolder(folder)
+        status = Status(title: "已设置\(destination.title)同步文件夹",
+                        detail: canUpload ? "预览尚未保存，请手动提交。" : "云端同步由网盘客户端负责。")
+    }
+
+    func unlinkSyncFolder() {
+        guard isSync, !readingImage, !cloud.busy else { return }
+        showingReceipt = false
+        let destination = cloud.options.destination
+        cloud.setSyncFolder(nil)
+        status = Status(title: "已取消关联\(destination.title)同步文件夹",
+                        detail: "已有文件不受影响。未完成的任务需重新选择原目录后重试。")
     }
 
     func rediscoverFolder() {
@@ -452,6 +500,16 @@ final class CaptureModel: ObservableObject {
     }
 
     func openFolder() {
+        if isSync {
+            guard let folder = cloud.options.syncFolder,
+                  DriveTarget(root: folder, useArchiveSubfolder: false).isAvailable,
+                  NSWorkspace.shared.open(folder) else {
+                showingReceipt = false
+                status = Status(title: "无法打开同步文件夹", detail: "请检查网盘客户端或重新选择文件夹。", needsAttention: true)
+                return
+            }
+            return
+        }
         guard let target else { return }
         let folder = FileManager.default.fileExists(atPath: target.folder.path) ? target.folder : target.root
         NSWorkspace.shared.open(folder)

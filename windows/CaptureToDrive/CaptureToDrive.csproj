@@ -10,7 +10,7 @@
     <ApplicationIcon>Assets\CaptureToDrive.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Product>截图归档</Product>
-    <Description>Archive screenshots and files to Google Drive, OneDrive, or a folder.</Description>
+    <Description>Archive screenshots and files to Google Drive, OneDrive, Baidu Netdisk, Alipan or Weiyun sync folders, or a local folder.</Description>
     <Version>2.0.0</Version>
   </PropertyGroup>
   <ItemGroup>

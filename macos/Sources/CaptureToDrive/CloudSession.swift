@@ -11,7 +11,8 @@ final class CloudSession: ObservableObject {
     @Published private(set) var restoring = true
     @Published private(set) var sending = false
     @Published private(set) var pending: [CloudProgress] = []
-    @Published private(set) var latest: CloudProgress?
+    @Published private var latest: CloudProgress?
+    private var submissionIDs = Set<UUID>()
 
     private let archive = CloudArchive()
     private let storage: CaptureQueue
@@ -27,7 +28,10 @@ final class CloudSession: ObservableObject {
     }
 
     var busy: Bool { restoring || sending || connecting != nil }
-    var ready: Bool { options.destination.providers.allSatisfy { accounts[$0] != nil && accountErrors[$0] == nil } }
+    var ready: Bool {
+        if options.destination.isSync { return options.syncFolder != nil }
+        return options.destination.providers.allSatisfy { accounts[$0] != nil && accountErrors[$0] == nil }
+    }
 
     func restore() async {
         guard restoring else { return }
@@ -67,11 +71,29 @@ final class CloudSession: ObservableObject {
     func makePlan() throws -> CloudPlan {
         guard !restoring, connecting == nil else { throw CloudFailure("请等账号连接完成后再提交。") }
         return try CloudPlan(destination: options.destination, accounts: accounts.filter { accountErrors[$0.key] == nil },
-                             copyFolder: options.copyFolder)
+                             copyFolder: options.destination.isSync ? nil : options.copyFolder, syncFolder: options.syncFolder)
+    }
+
+    // An older job for a different destination can finish while this preview is being saved.
+    var submissionReport: CloudProgress? {
+        pending.first(where: { submissionIDs.contains($0.id) }) ?? latest
+    }
+
+    func beginSubmission() {
+        submissionIDs.removeAll()
+        latest = nil
+    }
+
+    func setSyncFolder(_ folder: URL?) {
+        guard options.destination.isSync, !busy else { return }
+        options.setSyncFolder(folder)
+        archive.pauseSync(options.destination, currentFolder: options.syncFolder)
+        pending = archive.pending
     }
 
     func enqueue(_ file: CloudFile, plan: CloudPlan) throws {
         try archive.enqueue(file, plan: plan)
+        submissionIDs.insert(file.id)
         pending = archive.pending
     }
 
@@ -91,8 +113,12 @@ final class CloudSession: ObservableObject {
         repeat {
             again = false
             let connected = accounts.filter { accountErrors[$0.key] == nil }
-            await archive.drain(manual: retry, accounts: connected, send: { [storage, auth, uploader] file, output in
+            await archive.drain(manual: retry, accounts: connected, syncFolders: options.syncFolders,
+                                send: { [storage, auth, uploader] file, output in
                 switch output {
+                case .sync(_, let folder):
+                    let name = try await storage.saveSync(file, in: folder)
+                    return CloudReceipt(id: file.id.uuidString, name: name)
                 case .copy(let folder):
                     let name = try await storage.saveCopy(file, in: folder)
                     return CloudReceipt(id: file.id.uuidString, name: name)
@@ -108,7 +134,7 @@ final class CloudSession: ObservableObject {
             }, changed: { report in
                 pending = archive.pending
                 if report.complete {
-                    latest = report
+                    if submissionIDs.contains(report.id) { latest = report }
                     await uploader.forget(report.id)
                 } else {
                     for part in report.parts {

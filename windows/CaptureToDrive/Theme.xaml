@@ -13,7 +13,10 @@
     <SolidColorBrush x:Key="SoftAccent" Color="#E0EBE1" />
     <SolidColorBrush x:Key="Attention" Color="#795118" />
     <SolidColorBrush x:Key="SoftAttention" Color="#F6EBD5" />
-    <SolidColorBrush x:Key="Track" Color="#596860" />
+    <SolidColorBrush x:Key="SwitchOff" Color="#77877E" />
+    <SolidColorBrush x:Key="SwitchOffHover" Color="#687970" />
+    <SolidColorBrush x:Key="SwitchOn" Color="#0CA677" />
+    <SolidColorBrush x:Key="SwitchOnHover" Color="#08966B" />
 
     <Style x:Key="KeyboardFocus">
         <Setter Property="Control.Template">
@@ -130,20 +133,27 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <ContentPresenter VerticalAlignment="Center" Margin="0,0,12,0" />
-                        <Border Grid.Column="1" x:Name="Track" Background="{StaticResource Track}"
+                        <Border Grid.Column="1" x:Name="Track" Background="{StaticResource SwitchOff}"
                                 Width="40" Height="22" CornerRadius="11" VerticalAlignment="Center">
                             <Ellipse x:Name="Thumb" HorizontalAlignment="Left" Width="16" Height="16"
                                      Margin="3,0" Fill="White" />
                         </Border>
                     </Grid>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Track" Property="Background" Value="{StaticResource SwitchOffHover}" />
+                        </Trigger>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Track" Property="Background" Value="{StaticResource Accent}" />
+                            <Setter TargetName="Track" Property="Background" Value="{StaticResource SwitchOn}" />
                             <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right" />
                         </Trigger>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Track" Property="Opacity" Value="0.82" />
-                        </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsChecked" Value="True" />
+                                <Condition Property="IsMouseOver" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="Track" Property="Background" Value="{StaticResource SwitchOnHover}" />
+                        </MultiTrigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="Track" Property="Opacity" Value="0.52" />
                         </Trigger>

@@ -1,9 +1,15 @@
 import SwiftUI
 
+extension Color {
+    static let archiveSwitchOn = Color(red: 12 / 255, green: 166 / 255, blue: 119 / 255)
+}
+
 @MainActor
 struct UploadModeControls: View {
     @ObservedObject var model: CaptureModel
-    private let title: LocalizedStringKey = "导入后自动上传"
+    private var title: LocalizedStringKey {
+        model.isFolder || model.isSync ? "导入后自动保存" : "导入后自动上传"
+    }
 
     var body: some View {
         #if compiler(>=6.2)
@@ -24,7 +30,7 @@ struct UploadModeControls: View {
             Toggle(title, isOn: $model.autoUpload)
                 .labelsHidden()
                 .toggleStyle(.switch)
-                .tint(.green)
+                .tint(Color.archiveSwitchOn)
         }
     }
 }
@@ -56,9 +62,8 @@ private struct GlassUploadToggleStyle: ToggleStyle {
     }
 
     private func track(isOn: Bool) -> some View {
-        let activeColor = Color(red: 0.20, green: 0.56, blue: 0.39)
-        return Capsule()
-            .fill(isOn ? activeColor : Color.secondary.opacity(0.25))
+        Capsule()
+            .fill(isOn ? Color.archiveSwitchOn : Color.secondary.opacity(0.4))
             .overlay {
                 Capsule().strokeBorder(Color.primary.opacity(contrast == .increased ? 0.65 : 0.19))
             }

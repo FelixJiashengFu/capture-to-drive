@@ -42,11 +42,16 @@ public partial class MainWindow
     private async Task RefreshSelectedAsync()
     {
         ClearWebLinks();
-        if (_settings.Mode == ArchiveMode.Folder)
+        if (_settings.Mode == ArchiveMode.Folder || _settings.Mode.IsSync())
         {
             _connections = [];
             Connections.ItemsSource = null;
-            await RefreshDriveAsync();
+            if (_settings.Mode == ArchiveMode.Folder) await RefreshDriveAsync();
+            else
+            {
+                await CheckSyncFolderAsync();
+                _remaining = await Task.Run(_store.CountPending);
+            }
             return;
         }
 
@@ -112,10 +117,13 @@ public partial class MainWindow
 
     private async Task QueueCloudAsync(Preview capture)
     {
-        SetStatus("正在准备上传", "正在核对所选账号和可用容量。");
+        bool sync = _settings.Mode.IsSync();
+        if (sync) SetStatus("正在检查同步文件夹");
+        else SetStatus("正在准备上传", "正在核对所选账号和可用容量。");
         CloudImport result;
         try
         {
+            if (sync) await CheckSyncFolderAsync();
             if (_connections.FirstOrDefault(row => row.NeedsLogin) is { } expired)
                 throw new CloudFailure($"请重新连接 {expired.Name}，再手动提交预览。");
             result = await _archive.EnqueueAsync(_settings, capture.Sources,
@@ -135,7 +143,8 @@ public partial class MainWindow
             SetStatus($"{accepted}{result.Failed.Count} 个文件未提交", result.Error, attention: true);
             return;
         }
-        SetStatus("正在上传", "待处理内容仅在内存中，尚未收到网盘回执。");
+        if (sync) SetStatus($"正在写入{_settings.Mode.SyncName()}同步文件夹");
+        else SetStatus("正在上传", "待处理内容仅在内存中，尚未收到网盘回执。");
     }
 
     private async void CloudRetry_Click(object sender, RoutedEventArgs e)
@@ -150,9 +159,9 @@ public partial class MainWindow
         while (!_isBusy && !_exitPending && !_archive.Sending && _archive.Count > 0)
         {
             var sending = _archive.SendNextAsync();
-            if (_archive.Sending) Connections.IsEnabled = CloudRetryButton.IsEnabled = false;
+            if (_archive.Sending) Connections.IsEnabled = SyncPanel.IsEnabled = CloudRetryButton.IsEnabled = false;
             if (await sending is not { } report) break;
-            Connections.IsEnabled = !_isBusy;
+            Connections.IsEnabled = SyncPanel.IsEnabled = !_isBusy;
             UpdatePending();
             if (_exitPending)
             {
@@ -167,7 +176,15 @@ public partial class MainWindow
                         ? c with { State = $"需要重连 · {c.Account?.Label}", NeedsLogin = true } : c).ToArray();
                 UpdateBadge();
             }
-            if (!_isBusy && report.BelongsTo(_capture?.Submission, _connections.Select(c => c.Account).ToArray()))
+            // A retry can restore the current folder while a different paste is still in preview.
+            if (!_isBusy && report.Targets.FirstOrDefault(t => t.SyncMode == _settings.Mode
+                && SyncDrive.SameFolder(t.Destination, _settings.SyncFolder(_settings.Mode))) is { } sync)
+            {
+                SetSyncAvailability(sync.SavedName is not null, sync.Error);
+                UpdateSyncControls();
+                UpdateBadge();
+            }
+            if (!_isBusy && report.BelongsTo(_capture?.Submission, _connections.Select(c => c.Account).ToArray(), _settings))
                 ShowReceipt(report);
         }
     }
@@ -175,6 +192,14 @@ public partial class MainWindow
     private void ShowReceipt(CloudReport report)
     {
         ClearWebLinks();
+        if (report.Targets.FirstOrDefault(t => t.SyncMode is not null) is { SyncMode: { } mode } sync)
+        {
+            if (sync.SavedName is { } saved)
+                SetStatus($"已写入{mode.SyncName()}同步文件夹", $"{saved} · 请在客户端查看云端同步进度。");
+            else
+                SetStatus("仅在内存中，尚未写入同步文件夹", $"{report.FileName} · {Describe(report, false)}", attention: true);
+            return;
+        }
         var uploaded = new List<string>();
         foreach (var target in report.Targets)
         {
@@ -194,7 +219,8 @@ public partial class MainWindow
     private static string Describe(CloudReport report, bool detailed) => string.Join(detailed ? "\n" : " · ",
         report.Targets.Select(t =>
         {
-            string label = t.Provider is { } p ? CloudArchive.Name(p) : "本地副本";
+            string label = t.SyncMode is { } mode ? mode.SyncName() + "同步文件夹"
+                : t.Provider is { } p ? CloudArchive.Name(p) : "本地副本";
             if (detailed) label += $"（{t.Destination}）";
             string status = t.Error is not null ? t.Error + (t.AutoRetry ? " 将自动重试。" : "")
                 : t.SavedName is null ? "待完成" : t.Provider is null ? "已保存" : "已上传";
@@ -213,12 +239,14 @@ public partial class MainWindow
 
     private void UpdateSubmitLabel()
     {
-        string action = _settings.Mode == ArchiveMode.Folder ? "保存" : "上传";
+        string action = _settings.Mode == ArchiveMode.Folder || _settings.Mode.IsSync() ? "保存" : "上传";
         UploadButton.Content = action + (_capture?.Entry.Files.Count > 0 ? "文件" : "这张截图");
     }
 
     private void UpdateCloudControls(bool folder)
     {
+        bool sync = _settings.Mode.IsSync();
+        bool direct = !folder && !sync;
         UpdateSubmitLabel();
         UpdatePending();
         if (!_isBusy) ModePicker.SelectedValue = _settings.Mode.ToString();
@@ -227,25 +255,36 @@ public partial class MainWindow
         FolderPanel.Visibility = folder ? Visibility.Visible : Visibility.Collapsed;
         LegacyPanel.Visibility = !folder && _remaining > 0 ? Visibility.Visible : Visibility.Collapsed;
         LegacyQueueButton.Content = $"查看原文件夹队列（{_remaining}）";
-        AutomaticToggle.Content = folder ? "粘贴后自动保存" : "粘贴后自动上传";
-        CopyToggle.Visibility = folder ? Visibility.Collapsed : Visibility.Visible;
+        AutomaticToggle.Content = direct ? "粘贴后自动上传" : "粘贴后自动保存";
+        CopyToggle.Visibility = direct ? Visibility.Visible : Visibility.Collapsed;
         CopyToggle.IsChecked = _settings.CopyFolder is not null;
-        CopyDetails.Visibility = !folder && CopyToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        CopyDetails.Visibility = direct && CopyToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         CopyPath.Text = _settings.CopyFolder ?? "";
         var providers = CloudArchive.Providers(_settings.Mode);
         GoogleWeb.Visibility = folder || providers.Contains(CloudProvider.Google) ? Visibility.Visible : Visibility.Collapsed;
         OneWeb.Visibility = providers.Contains(CloudProvider.OneDrive) ? Visibility.Visible : Visibility.Collapsed;
         string targets = string.Join(" 和 ", providers.Select(CloudArchive.Name));
-        ArchiveSummary.Text = folder ? "仅保存到文件夹" : targets + (_settings.CopyFolder is null ? " · 仅云端" : " · 保留本地副本");
+        ArchiveSummary.Text = folder ? "仅保存到文件夹" : sync ? $"{_settings.Mode.SyncName()} · 客户端同步"
+            : targets + (_settings.CopyFolder is null ? " · 仅云端" : " · 保留本地副本");
+        UpdateSyncControls();
         UpdateBadge();
     }
 
     private void UpdateBadge()
     {
-        bool folder = _settings.Mode == ArchiveMode.Folder;
-        bool ready = folder ? _targetAvailable : _connections.Count > 0 && _connections.All(c => c.Connected && !c.NeedsLogin);
+        bool ready;
+        if (_settings.Mode.IsSync())
+        {
+            ready = _syncFolderReady;
+            ConnectionText.Text = ready ? "目录可用" : _settings.SyncFolder(_settings.Mode) is null ? "待选择" : "请检查";
+        }
+        else
+        {
+            bool folder = _settings.Mode == ArchiveMode.Folder;
+            ready = folder ? _targetAvailable : _connections.Count > 0 && _connections.All(c => c.Connected && !c.NeedsLogin);
+            ConnectionText.Text = ready ? folder ? "可用" : "已连接" : "待连接";
+        }
         ConnectionBadge.Background = BrushFor(ready ? "SoftAccent" : "SoftAttention");
         ConnectionText.Foreground = BrushFor(ready ? "Accent" : "Attention");
-        ConnectionText.Text = ready ? folder ? "可用" : "已连接" : "待连接";
     }
 }

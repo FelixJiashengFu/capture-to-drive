@@ -287,6 +287,27 @@ final class CaptureQueueTests: XCTestCase {
         XCTAssertTrue(found.allSatisfy { $0.folder.lastPathComponent == "截图归档" })
     }
 
+    func testSyncSuggestionsAreSpecificToTheChosenDestination() throws {
+        let home = try temporaryFolder()
+        let volumes = home.appendingPathComponent("Volumes")
+        let baidu = home.appendingPathComponent("Library/CloudStorage/BaiduNetdisk-account")
+        let ali = volumes.appendingPathComponent("阿里云盘")
+        let weiyun = home.appendingPathComponent("微云同步盘")
+        let unrelated = home.appendingPathComponent("BaiduNetdiskDownload")
+        for folder in [baidu, ali, weiyun, unrelated] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        try FileManager.default.createSymbolicLink(at: home.appendingPathComponent("百度网盘"), withDestinationURL: baidu)
+        try Data([1]).write(to: home.appendingPathComponent("Weiyun"))
+        func matches(_ mode: CloudDestination) -> [String] {
+            DriveDiscovery.suggestions(for: mode, home: home, volumes: volumes).map(\.path)
+        }
+        XCTAssertEqual(matches(.baiduPan), [baidu.path])
+        XCTAssertEqual(matches(.aliPan), [ali.path])
+        XCTAssertEqual(matches(.weiyun), [weiyun.path])
+        XCTAssertTrue(matches(.folder).isEmpty)
+    }
+
     private func temporaryFolder() throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

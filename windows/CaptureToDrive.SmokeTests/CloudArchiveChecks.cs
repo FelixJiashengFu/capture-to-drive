@@ -11,6 +11,7 @@ internal static class CloudArchiveChecks
         try
         {
             VerifySettingsAndLegacyData(root.FullName);
+            await VerifySyncDrivesAsync(root.FullName);
             await VerifyReceiptOwnershipAsync(root.FullName);
             await VerifyCloudOnlyAsync(root.FullName);
             await VerifyLocalCopyAndReauthenticationAsync(root.FullName);
@@ -99,6 +100,100 @@ internal static class CloudArchiveChecks
     {
         public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
         public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private static async Task VerifySyncDrivesAsync(string root)
+    {
+        var store = new CaptureStore(Path.Combine(root, "personal-profile"));
+        string old = store.EnqueueScreenshot(output => output.WriteByte(11));
+        string copy = Directory.CreateDirectory(Path.Combine(root, "unused-copy")).FullName;
+        var settings = new CaptureSettings(new DriveTarget(copy, false), CopyFolder: copy);
+        var clock = new Clock();
+        var archive = new CloudArchive(store, _ => throw new InvalidOperationException("Unexpected sign-in"),
+            (_, _) => throw new InvalidOperationException(), (_, _, _) => throw new InvalidOperationException(), _ => { }, clock);
+        var modes = new[] { ArchiveMode.BaiduPan, ArchiveMode.AliyunDrive, ArchiveMode.Weiyun };
+        string input = Path.Combine(root, "化学笔记.txt");
+        File.WriteAllText(input, "从剪贴板复制");
+        Require((int)ArchiveMode.Folder == 3 && store.GetSyncFolderError(store.PendingFolder) is not null
+            && store.GetSyncFolderError("relative") is not null, "Keep existing mode IDs and reject unsafe folders.");
+        foreach (var mode in modes)
+        {
+            settings = settings with { Mode = mode };
+            try
+            {
+                await archive.EnqueueAsync(settings, [], _ => throw new InvalidOperationException("Encoded unbound paste"));
+                throw new InvalidOperationException("Missing sync mapping did not stop submission.");
+            }
+            catch (CloudFailure failure) when (failure.Message.Contains(mode.SyncName())) { }
+            string folder = Directory.CreateDirectory(Path.Combine(root, mode.SyncName())).FullName;
+            settings = settings.WithSyncFolder(mode, folder);
+            store.SaveSettings(settings);
+            Require(store.ReadSettings() == settings && store.GetSyncFolderError(folder) is null, "Settings did not persist.");
+            string existing = Path.Combine(folder, Path.GetFileName(input));
+            File.WriteAllText(existing, "旧文件");
+            var job = await archive.EnqueueAsync(settings, [CloudSource.Inspect(input)]);
+            var result = await archive.SendNextAsync();
+            Require(result is { Complete: true } && result.Targets.Single().SyncMode == mode
+                && result.Targets.Single().WebUrl is null && result.BelongsTo(job, [], settings)
+                && !result.BelongsTo(job, [], settings with { Mode = ArchiveMode.Folder })
+                && !result.BelongsTo(job, [], settings.WithSyncFolder(mode, copy))
+                && File.ReadAllText(existing) == "旧文件"
+                && File.ReadAllText(Directory.GetFiles(folder, "化学笔记 (*).txt").Single()) == File.ReadAllText(input),
+                "Folder receipts must be scoped to the exact original paste and mapping, with no overwrite.");
+        }
+
+        string missing = Path.Combine(root, "unmounted");
+        var original = settings.WithSyncFolder(ArchiveMode.Weiyun, missing);
+        store.SaveSettings(original);
+        await archive.EnqueueAsync(original, [], buffer => buffer.WriteByte(123));
+        Require((await archive.SendNextAsync())?.Targets.Single() is { AutoRetry: true, SavedName: null }
+            && !Directory.Exists(missing), "Never recreate a missing mount point.");
+        Directory.CreateDirectory(missing);
+        store.SaveSettings(original with { Mode = ArchiveMode.BaiduPan });
+        clock.Now = clock.Now.AddMinutes(1);
+        Require(await archive.SendNextAsync() is { Complete: true }
+            && File.ReadAllBytes(Directory.GetFiles(missing).Single()).Single() == 123,
+            "After a mode change, automatic recovery must still write to the original folder.");
+
+        await archive.EnqueueAsync(original, [], buffer => buffer.WriteByte(99));
+        archive.PauseSync(ArchiveMode.Weiyun, null);
+        clock.Now = clock.Now.AddMinutes(10);
+        Require(await archive.SendNextAsync() is null && archive.Count == 1,
+            "Unlink and immediate restore must still require an explicit retry.");
+        foreach (string? changed in new[] { copy, null })
+        {
+            store.SaveSettings(original.WithSyncFolder(ArchiveMode.Weiyun, changed));
+            archive.RetryFailed();
+            Require((await archive.SendNextAsync())?.Targets.Single() is { AutoRetry: false, SavedName: null, Error: not null }
+                && Directory.GetFiles(missing).Length == 1, "Changing or unlinking the folder must pause old work.");
+        }
+        store.SaveSettings(original);
+        archive.RetryFailed();
+        Require(await archive.SendNextAsync() is { Complete: true } && Directory.GetFiles(missing).Length == 2
+            && !Directory.EnumerateFileSystemEntries(copy).Any() && store.CountPending() == 1
+            && File.ReadAllBytes(Path.Combine(store.PendingFolder, old)).Single() == 11,
+            "Do not reuse the direct-upload copy folder or touch old pending items.");
+        string suggestion = Directory.CreateDirectory(Path.Combine(root, "BaiduSyncdisk")).FullName;
+        Require(SyncDrive.SuggestFolder(ArchiveMode.BaiduPan, [root]) == suggestion
+            && SyncDrive.SuggestFolder(ArchiveMode.Weiyun, [root]) is null
+            && !Directory.EnumerateFileSystemEntries(suggestion).Any(), "Suggestions must be provider-specific and read-only.");
+        string alias = Path.Combine(root, "redirected");
+        try { Directory.CreateSymbolicLink(alias, copy); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine("Windows symbolic link creation unavailable. Skipping the redirect case.");
+        }
+        if (Directory.Exists(alias))
+        {
+            Require(original.WithSyncFolder(ArchiveMode.Weiyun, alias).WeiyunFolder == copy,
+                "Resolve a link when the user selects it.");
+            var redirected = original with { WeiyunFolder = alias };
+            store.SaveSettings(redirected);
+            await archive.EnqueueAsync(redirected, [], buffer => buffer.WriteByte(55));
+            Require((await archive.SendNextAsync())?.Targets.Single() is { AutoRetry: false, SavedName: null }
+                && !Directory.EnumerateFileSystemEntries(copy).Any(), "Reject a redirected folder on delivery.");
+        }
+        Console.WriteLine("Passed three sync folders, settings isolation, conflict handling, offline recovery and unlinking.");
     }
 
     private static async Task VerifyDualRecoveryAsync(string root)
