@@ -1,3 +1,4 @@
+import CaptureCore
 import SwiftUI
 
 @MainActor
@@ -21,7 +22,7 @@ struct CaptureView: View {
                     }
                     .padding(1)
                 }
-                .frame(width: 280)
+                .frame(width: 304)
             }
 
             statusBar
@@ -41,11 +42,19 @@ struct CaptureView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text("截图归档").font(.system(size: 25, weight: .semibold))
-                Text("把截图和文件归档到 Google Drive").font(.subheadline).foregroundStyle(.secondary)
+                Text(model.isFolder ? "归档到本机或同步文件夹" : "截图和文件 · 直接上传到云盘")
+                    .font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer()
-            Button(action: model.openWebDrive) {
-                Label("Drive 网页版", systemImage: "arrow.up.right")
+            if model.isFolder {
+                Button("打开文件夹", action: model.openFolder).disabled(!model.targetAvailable)
+            } else {
+                ForEach(model.cloud.options.destination.providers, id: \.self) { provider in
+                    Button { model.openWeb(provider) } label: {
+                        Label(provider.title, systemImage: "arrow.up.right")
+                    }
+                    .help(model.cloud.recentLink(for: provider) == nil ? "打开网页版" : "查看最近上传的文件")
+                }
             }
         }
     }
@@ -119,29 +128,21 @@ struct CaptureView: View {
 
     private var destinationPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Google Drive").font(.headline)
-                Spacer()
-                Text(model.firstCheck ? "检测中" : (model.targetAvailable ? "路径可用" : "待连接"))
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 4)
-                    .background((model.targetAvailable ? Color.green : Color.orange).opacity(0.18),
-                                in: RoundedRectangle(cornerRadius: 4))
-            }
-            Text(model.destinationLabel)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-            Button(model.target == nil ? "选择同步文件夹" : "更改同步文件夹", action: model.chooseFolder)
-            if model.canRediscover {
-                Button("重新自动查找", action: model.rediscoverFolder)
-            }
-            if model.targetAvailable {
-                Button("打开同步文件夹", action: model.openFolder)
+            Text("归档到").font(.headline)
+            DestinationPicker(model: model).labelsHidden().controlSize(.large)
+            if model.isFolder {
+                Text(model.destinationLabel)
+                    .font(.callout).foregroundStyle(.secondary)
+                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                Button(model.target == nil ? "选择文件夹…" : "更改文件夹…", action: model.chooseFolder)
+                if model.canRediscover {
+                    Button("重新自动查找", action: model.rediscoverFolder)
+                }
+                if !model.targetAvailable {
+                    Button("打开 Google Drive 桌面版", action: model.openDesktopDrive)
+                }
             } else {
-                Button("打开 Drive 桌面版", action: model.openDesktopDrive)
+                CloudControls(model: model)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -155,16 +156,7 @@ struct CaptureView: View {
             UploadModeControls(model: model)
             Button(model.uploadTitle, action: model.uploadCurrent)
                 .disabled(!model.canUpload)
-            if model.canRetry {
-                Divider()
-                HStack {
-                    Text(model.pending > 0 ? "\(model.pending) 个待上传" : "待上传队列")
-                        .font(.callout).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("重试") { Task { await model.refresh() } }
-                }
-                Button("打开待上传目录", action: model.openPendingFolder)
-            }
+            PendingControls(model: model)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
@@ -173,8 +165,8 @@ struct CaptureView: View {
 
     private var statusBar: some View {
         VStack(alignment: .leading, spacing: 8) {
-            statusRow(model.status)
-            if let queueStatus = model.queueStatus { statusRow(queueStatus) }
+            statusRow(model.displayStatus)
+            if let extra = model.extraStatus { statusRow(extra) }
         }
         .padding(12)
         .background(panel, in: RoundedRectangle(cornerRadius: 8))

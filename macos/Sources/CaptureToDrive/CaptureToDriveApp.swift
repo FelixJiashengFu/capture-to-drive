@@ -14,8 +14,14 @@ struct CaptureToDriveApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .pasteboard) {
-                Button("粘贴截图或文件", action: delegate.model.paste)
-                    .keyboardShortcut("v", modifiers: .command)
+                Button("粘贴截图或文件") {
+                    if let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isEditable {
+                        editor.paste(nil)
+                    } else {
+                        delegate.model.paste()
+                    }
+                }
+                .keyboardShortcut("v", modifiers: .command)
             }
         }
     }
@@ -50,14 +56,22 @@ final class CaptureAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard !quitCompletelyRequested, !hasSystemQuitReason,
-              sender.activationPolicy() == .regular, let menuBar,
-              sender.setActivationPolicy(.accessory) else { return .terminateNow }
-
-        menuBar.closePanel()
-        for window in sender.windows where window.canBecomeMain {
-            window.close()
+        if hasSystemQuitReason { return .terminateNow }
+        if !quitCompletelyRequested, sender.activationPolicy() == .regular, let menuBar,
+           sender.setActivationPolicy(.accessory) {
+            menuBar.closePanel()
+            for window in sender.windows where window.canBecomeMain { window.close() }
+            return .terminateCancel
         }
+        guard model.waitingInMemory > 0 else { return .terminateNow }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "还有 \(model.waitingInMemory) 项未完成，确定退出？"
+        alert.informativeText = "完全退出会丢弃内存中的待传内容，重新打开也无法恢复。已完成的上传和本地副本不受影响。"
+        alert.addButton(withTitle: "继续运行")
+        alert.addButton(withTitle: "仍然退出")
+        if alert.runModal() == .alertSecondButtonReturn { return .terminateNow }
+        quitCompletelyRequested = false
         return .terminateCancel
     }
 

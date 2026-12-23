@@ -1,5 +1,6 @@
 import AppKit
 import CaptureCore
+import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -12,7 +13,7 @@ final class CaptureModel: ObservableObject {
     }
 
     private struct Selection {
-        enum Content { case image(CaptureImage), files([URL]) }
+        enum Content { case image(CaptureImage), files([CloudSource]) }
         let id = UUID()
         let content: Content
     }
@@ -26,7 +27,9 @@ final class CaptureModel: ObservableObject {
     @Published private(set) var firstCheck = true
     @Published private var invalidSavedTarget = false
     @Published private(set) var pending = 0
-    @Published private(set) var status = Status(title: "等待导入")
+    @Published private(set) var status = Status(title: "等待导入") {
+        didSet { showingReceipt = false }
+    }
     @Published private(set) var queueStatus: Status?
     @Published var autoUpload: Bool {
         didSet { preferences.set(autoUpload, forKey: Self.automaticKey) }
@@ -40,12 +43,17 @@ final class CaptureModel: ObservableObject {
     private static let targetKey = "driveTarget"
     private static let automaticKey = "autoUpload"
 
-    init() {
+    let cloud: CloudSession
+    private var cloudEvents: AnyCancellable?
+    @Published private var showingReceipt = false
+
+    init(profile: URL? = nil, preferences: UserDefaults = .standard) {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let profile = support.appendingPathComponent("CaptureToDrive", isDirectory: true)
+        let profile = profile ?? support.appendingPathComponent("CaptureToDrive", isDirectory: true)
         queue = CaptureQueue(profile: profile)
         pendingFolder = profile.appendingPathComponent("Pending", isDirectory: true)
-        preferences = .standard
+        self.preferences = preferences
+        cloud = CloudSession(preferences: preferences, storage: queue, auth: CloudAuth(), uploader: CloudUploader())
         autoUpload = preferences.object(forKey: Self.automaticKey) as? Bool ?? true
         let savedTarget = preferences.data(forKey: Self.targetKey).flatMap {
             try? JSONDecoder().decode(DriveTarget.self, from: $0)
@@ -55,6 +63,7 @@ final class CaptureModel: ObservableObject {
         } else if preferences.object(forKey: Self.targetKey) != nil {
             invalidSavedTarget = true
         }
+        cloudEvents = cloud.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
     }
 
     var destinationLabel: String {
@@ -73,22 +82,57 @@ final class CaptureModel: ObservableObject {
     }
 
     var selectedFiles: [URL] {
-        if case let .files(files)? = selection?.content { return files }
+        if case let .files(files)? = selection?.content { return files.map(\.url) }
         return []
     }
 
     var canUpload: Bool { selection != nil && !currentQueued && !readingImage }
 
-    var canRetry: Bool { pending > 0 || queueStatus?.needsAttention == true }
+    var isFolder: Bool { cloud.options.destination == .folder }
+    var waitingInMemory: Int { cloud.pending.count + (!isFolder && readingImage ? 1 : 0) }
+    var hasFolderItems: Bool { pending > 0 || queueStatus?.needsAttention == true }
+    var canRetry: Bool { !cloud.pending.isEmpty || (isFolder && hasFolderItems) }
 
-    var uploadTitle: String { selectedFiles.isEmpty ? "上传这张截图" : "上传文件" }
+    var displayStatus: Status {
+        if showingReceipt, let report = cloud.pending.first ?? cloud.latest {
+            return report.status(count: cloud.pending.count)
+        }
+        return status
+    }
+
+    var extraStatus: Status? {
+        if !showingReceipt, let waiting = cloud.pending.first { return waiting.status(count: cloud.pending.count) }
+        return isFolder ? queueStatus : nil
+    }
+
+    var retryCount: Int { cloud.pending.count + (isFolder ? pending : 0) }
+
+    var uploadTitle: String {
+        if isFolder { return selectedFiles.isEmpty ? "保存这张截图" : "保存文件" }
+        return selectedFiles.isEmpty ? "上传这张截图" : "上传文件"
+    }
+
+    func chooseDestination(_ mode: CloudDestination) {
+        guard !readingImage, cloud.connecting == nil, mode != cloud.options.destination else { return }
+        cloud.options.select(mode)
+        showingReceipt = false
+        queueStatus = nil
+        status = Status(title: "归档到 · \(mode.title)", detail: canUpload ? "预览尚未提交，请确认后手动提交。" : nil)
+        Task { await refresh() }
+    }
 
     func paste() {
-        guard !readingImage else { return }
+        guard !readingImage, cloud.connecting == nil else { return }
         let board = NSPasteboard.general
         let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         if !urls.isEmpty {
-            setSelection(.files(urls))
+            readingImage = true
+            status = Status(title: "正在读取文件信息")
+            Task {
+                let files = await Task.detached(priority: .userInitiated) { urls.map(CloudSource.init) }.value
+                readingImage = false
+                setSelection(.files(files))
+            }
             return
         }
         guard let capture = CaptureImage.read(from: board) else {
@@ -133,6 +177,7 @@ final class CaptureModel: ObservableObject {
     }
 
     private func setSelection(_ content: Selection.Content) {
+        showingReceipt = false
         selection = Selection(content: content)
         currentQueued = false
         if autoUpload {
@@ -144,14 +189,60 @@ final class CaptureModel: ObservableObject {
 
     func uploadCurrent() {
         guard let selection, canUpload else { return }
+        if !isFolder {
+            do {
+                let plan = try cloud.makePlan()
+                currentQueued = true
+                readingImage = true
+                status = Status(title: "正在准备直传")
+                Task { await stage(selection.content, for: plan) }
+            } catch {
+                status = Status(title: "尚未上传", detail: (error as? CloudFailure)?.message ?? "请检查云盘连接。", needsAttention: true)
+            }
+            return
+        }
         currentQueued = true
         status = Status(title: selectedFiles.isEmpty ? "正在保存截图" : "正在保存文件")
         Task {
             switch selection.content {
             case let .image(capture): await saveImage(capture.payload, for: selection.id)
-            case let .files(urls): await saveFiles(urls, for: selection.id)
+            case let .files(files): await saveFiles(files, for: selection.id)
             }
         }
+    }
+
+    private func stage(_ content: Selection.Content, for plan: CloudPlan) async {
+        var errorMessage: String?
+        var failed = [CloudSource]()
+        switch content {
+        case .image(let capture):
+            do {
+                let payload = capture.payload
+                let png = try await Task.detached(priority: .userInitiated) { try payload.encodedPNG() }.value
+                try cloud.enqueue(.screenshot(png), plan: plan)
+            } catch {
+                errorMessage = (error as? CloudFailure)?.message ?? "无法将图片转换为 PNG。"
+            }
+        case .files(let files):
+            for source in files {
+                do { try await cloud.enqueueFile(source, plan: plan) }
+                catch {
+                    failed.append(source)
+                    errorMessage = (error as? CloudFailure)?.message ?? "部分文件无法读取。"
+                }
+            }
+            if !failed.isEmpty { selection = Selection(content: .files(failed)) }
+        }
+        readingImage = false
+        if let errorMessage {
+            currentQueued = false
+            status = Status(title: failed.isEmpty ? "截图未提交" : "\(failed.count) 个文件未提交",
+                            detail: errorMessage, needsAttention: true)
+        } else {
+            status = Status(title: "已提交 · \(cloud.options.destination.title)")
+            showingReceipt = true
+        }
+        await cloud.flush()
     }
 
     private func saveImage(_ payload: CaptureImage.Payload, for id: UUID) async {
@@ -167,14 +258,15 @@ final class CaptureModel: ObservableObject {
         }
     }
 
-    private func saveFiles(_ urls: [URL], for id: UUID) async {
-        let report = await queue.enqueue(files: urls)
+    private func saveFiles(_ files: [CloudSource], for id: UUID) async {
+        let report = await queue.enqueue(files: files.map(\.url))
         if selection?.id == id {
             if report.failed.isEmpty {
                 status = Status(title: "文件已加入待上传队列",
                                 detail: report.saved.count == 1 ? report.saved[0] : "共 \(report.saved.count) 个文件。")
             } else {
-                selection = Selection(content: .files(report.failed))
+                let failed = Set(report.failed)
+                selection = Selection(content: .files(files.filter { failed.contains($0.url) }))
                 currentQueued = false
                 let hint = "请确认选择的是可读文件，并检查本机剩余空间。"
                 let detail = report.saved.isEmpty ? hint : "已保存 \(report.saved.count) 个。" + hint
@@ -184,9 +276,43 @@ final class CaptureModel: ObservableObject {
         if !report.saved.isEmpty { await refresh() }
     }
 
+    func chooseCopyFolder() {
+        let picker = NSOpenPanel()
+        picker.title = "选择本地副本文件夹"
+        picker.prompt = "保留副本"
+        picker.message = "请选择非同步目录，避免网盘桌面版再次上传。"
+        picker.canChooseFiles = false
+        picker.canChooseDirectories = true
+        picker.canCreateDirectories = true
+        picker.directoryURL = cloud.options.copyFolder
+        guard picker.runModal() == .OK, let url = picker.url else { return }
+        let folder = url.resolvingSymlinksInPath()
+        guard queue.permitsDestination(DriveTarget(root: folder, useArchiveSubfolder: false)) else {
+            showingReceipt = false
+            status = Status(title: "请勿将本地副本写入应用数据目录。", needsAttention: true)
+            return
+        }
+        cloud.options.setCopyFolder(folder)
+    }
+
+    func discardUploads() {
+        guard !cloud.busy, !readingImage, !cloud.pending.isEmpty else { return }
+        let alert = NSAlert()
+        alert.messageText = "放弃 \(cloud.pending.count) 项未完成的归档？"
+        alert.informativeText = "只清空内存里的待处理内容，不删除已上传的文件、本地副本或旧版队列。"
+        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: "放弃未完成部分")
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        Task {
+            await cloud.discardPending()
+            showingReceipt = false
+            status = Status(title: "已放弃未完成部分")
+        }
+    }
+
     func chooseFolder() {
         let picker = NSOpenPanel()
-        picker.title = "选择 Google Drive 同步文件夹"
+        picker.title = "选择本机或同步文件夹"
         picker.prompt = "选择"
         picker.canChooseFiles = false
         picker.canChooseDirectories = true
@@ -216,13 +342,20 @@ final class CaptureModel: ObservableObject {
     }
 
     func pollWhileRunning() async {
+        await cloud.restore()
         while !Task.isCancelled {
             await refresh()
             try? await Task.sleep(for: .seconds(12))
         }
     }
 
-    func refresh() async {
+    func refresh(manual: Bool = false) async {
+        async let cloudRefresh: Void = cloud.flush(manual: manual)
+        await refreshFolders()
+        await cloudRefresh
+    }
+
+    private func refreshFolders() async {
         guard !checking else {
             checkAgain = true
             return
@@ -231,13 +364,20 @@ final class CaptureModel: ObservableObject {
         defer { checking = false }
         repeat {
             checkAgain = false
-            await refreshOnce()
+            if isFolder {
+                await refreshOnce()
+            } else {
+                // No folder discovery, cleanup or submission of v1 payloads while in cloud mode.
+                do { pending = try await queue.pendingCount() }
+                catch { queueStatus = Status(title: "无法读取本机待处理目录", needsAttention: true) }
+            }
         } while checkAgain
     }
 
     private func refreshOnce() async {
         if target == nil, !invalidSavedTarget {
             let candidates = await Task.detached(priority: .utility) { DriveDiscovery.find() }.value
+            guard isFolder else { return }
             if target == nil {
                 multipleTargets = candidates.count > 1
                 if candidates.count == 1 { select(candidates[0]) }
@@ -249,7 +389,7 @@ final class CaptureModel: ObservableObject {
             let active = target
             let report = try await queue.submit(to: active)
             pending = report.remaining
-            if active == target {
+            if isFolder, active == target {
                 targetAvailable = report.available
                 describe(report)
             }
@@ -298,8 +438,9 @@ final class CaptureModel: ObservableObject {
         }
     }
 
-    func openWebDrive() {
-        NSWorkspace.shared.open(URL(string: "https://drive.google.com/drive/my-drive")!)
+    func openWeb(_ provider: CloudProvider) {
+        let page = provider == .google ? "https://drive.google.com/drive/my-drive" : "https://onedrive.live.com/"
+        NSWorkspace.shared.open(cloud.recentLink(for: provider) ?? URL(string: page)!)
     }
 
     func openDesktopDrive() {
