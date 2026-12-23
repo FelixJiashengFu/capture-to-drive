@@ -15,7 +15,7 @@
 
 <img src="docs/assets/app-preview.svg" width="880" alt="Illustration of the macOS main window and menu bar panel">
 
-<sub>macOS interface illustration from v1.3.0. Direct dual-cloud controls, defaults, and setup steps for v2.0.0 are described below.</sub>
+<sub>macOS interface illustration from v1.3.0. See Personal drive sync below for the new destinations.</sub>
 
 </div>
 
@@ -28,7 +28,7 @@ Capture to Drive reads screenshots and copied files from the clipboard and uploa
 | macOS 13 or later, Apple Silicon and Intel | [CaptureToDrive-macOS-universal.zip](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest/download/CaptureToDrive-macOS-universal.zip) | Unzip and open `CaptureToDrive.app`. You can move it to Applications. |
 | Windows x64 desktop with .NET 10 support | [CaptureToDrive.exe](https://github.com/FelixJiashengFu/capture-to-drive/releases/latest/download/CaptureToDrive.exe) | Double-click the portable executable. It includes the .NET runtime. |
 
-The personal drive sync options and brighter switches are in the current source tree. The v2.0.0 downloads predate them. See [build instructions](#build-and-verify) · [Releases](https://github.com/FelixJiashengFu/capture-to-drive/releases) · [Changelog](CHANGELOG.md) · [Direct-cloud spec (Chinese)](docs/SPEC-cloud-archive.md).
+**[v2.1.0](https://github.com/FelixJiashengFu/capture-to-drive/releases/tag/v2.1.0)** adds three personal drive sync options and brighter switches. It also fixes changed files after preview, partial batch reporting and upload receipt checks. [All releases](https://github.com/FelixJiashengFu/capture-to-drive/releases) · [Changelog](CHANGELOG.md) · [Direct-cloud spec (Chinese)](docs/SPEC-cloud-archive.md).
 
 The macOS bundle uses an ad hoc signature. If Gatekeeper prompts on first launch, verify where you obtained the bundle and follow Apple's steps in Privacy & Security. If SmartScreen prompts on Windows, confirm the executable came from a trusted build or this repository's Releases page. [Apple's guide](https://support.apple.com/guide/mac-help/mh40616/mac) · [Windows versions supported by .NET 10](https://learn.microsoft.com/dotnet/core/install/windows)
 
