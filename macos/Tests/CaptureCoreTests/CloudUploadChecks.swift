@@ -153,6 +153,19 @@ func verifyCloudUpload() async throws {
         try await failure(client(Tape([folders, generated, session, try json(incomplete)])), google, file)
     }
     try await failure(client(Tape([folders, generated, session, try json(driveItem(file), 202)])), google, file)
+    // The name, size and capture ID can all be correct even when the content is wrong.
+    do {
+        var metadata = driveItem(file)
+        metadata["sha256Checksum"] = String(repeating: "0", count: 64)
+        try await failure(client(Tape([folders, generated, session, try json(metadata)])), google, file)
+        #if canImport(CryptoKit)
+        metadata["sha256Checksum"] = "26a66b061e8f48f39927c312f25293959729eee95978e2892d49d3512a5cc092"
+        let tape = Tape([folders, generated, session, try json(metadata)])
+        _ = try await client(tape).upload(file, to: google, token: "test")
+        let requests = await tape.requests()
+        precondition(requests[2].url?.query?.contains("sha256Checksum") == true)
+        #endif
+    }
 
     let appRoot = try json(["id": "folder!123", "folder": [:], "specialFolder": ["name": "approot"]])
     let conflict = try json(["error": ["code": "nameAlreadyExists"]], 409)
@@ -189,6 +202,12 @@ func verifyCloudUpload() async throws {
     let graphURL = "https://sn3302.up.1drv.com/up/id?sig=secret"
     let graphSession = try json(["uploadUrl": graphURL])
     let progress = try json(["nextExpectedRanges": ["\(chunk)-"]], 202)
+    do {
+        let wrong = try json(graphItem(file, hash: "AAAAAAAAAAAAAAAAAAAAAAAAAAA="), 201)
+        try await failure(client(Tape([appRoot, graphSession, wrong])), one, file)
+        let correct = try json(graphItem(file, hash: "AAjAPwAAAAAAAAAAAwAAAAAAAAA="), 201)
+        _ = try await client(Tape([appRoot, graphSession, correct])).upload(file, to: one, token: "test")
+    }
     do {
         let tape = Tape([appRoot, graphSession, progress, try json(graphItem(large), 201)])
         let receipt = try await client(tape).upload(large, to: one, token: "test")

@@ -125,9 +125,11 @@ extension CloudUploader {
               item.size == intent.file.data.count, item.parentReference == nil || item.parentReference?.id == intent.parent else {
             throw UploadResponse.unverified
         }
-        if recovering {
-            guard item.parentReference?.id == intent.parent, let hashes = item.file.hashes,
-                  hashes.match(intent.file.data) else {
+        // Fresh responses may omit hashes. If present, they must agree, even on a 201.
+        let hashes = item.file.hashes
+        if recovering && item.parentReference?.id != intent.parent { throw UploadResponse.unverified }
+        if recovering || hashes?.sha1Hash != nil || hashes?.quickXorHash != nil {
+            guard hashes?.match(intent.file.data) == true else {
                 throw CloudFailure("无法核实 OneDrive 中的文件内容。未覆盖或重复创建，请检查后重试。")
             }
         }

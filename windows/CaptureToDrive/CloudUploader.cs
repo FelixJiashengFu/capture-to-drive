@@ -227,7 +227,13 @@ internal sealed class CloudUploader
             }
             if (put.Status is 200 or 201)
                 return OneReceipt(put.Body, name, folder, file.Data, probe: false) ?? throw InvalidReply();
-            if (recovering) throw new CloudFailure("文件状态已改变，请稍后重新核对。", retryable: true);
+            // A 409 can also mean a concurrent update. Only an explicit name conflict authorizes a rename.
+            if (recovering || !put.NameConflict)
+            {
+                transfer.Unconfirmed = recovering;
+                transfer.Session = null;
+                throw new CloudFailure("OneDrive 文件状态已改变，请稍后重新核对。", retryable: true);
+            }
             UseAlternate(file, transfer);
         }
     }
@@ -421,7 +427,20 @@ internal sealed class CloudUploader
         return new CloudFailure("网盘拒绝访问，请检查应用权限或组织策略。");
     }
 
-    private sealed record Reply(int Status, JsonObject Body, string? Location, string? Range);
+    private static bool IsNameConflict(byte[] data)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(data);
+            var root = document.RootElement;
+            return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("error", out var error)
+                && error.ValueKind == JsonValueKind.Object && error.TryGetProperty("code", out var code)
+                && code.ValueKind == JsonValueKind.String && code.ValueEquals("nameAlreadyExists");
+        }
+        catch (JsonException) { return false; }
+    }
+
+    private sealed record Reply(int Status, JsonObject Body, string? Location, string? Range, bool NameConflict);
 
     private async Task<Reply> SendAsync(HttpMethod method, string url, string? token, HttpContent? body,
         params int[] expected)
@@ -442,6 +461,7 @@ internal sealed class CloudUploader
         byte[] data = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
         var json = status >= 300 || data.Length == 0 ? new JsonObject() : JsonNode.Parse(data) as JsonObject ?? throw InvalidReply();
         string? range = response.Headers.TryGetValues("Range", out var ranges) ? ranges.Single() : null;
-        return new Reply(status, json, response.Headers.Location?.OriginalString, range);
+        return new Reply(status, json, response.Headers.Location?.OriginalString, range,
+            status == 409 && data.Length > 0 && IsNameConflict(data));
     }
 }
