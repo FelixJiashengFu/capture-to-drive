@@ -288,7 +288,8 @@ final class CaptureQueueTests: XCTestCase {
     }
 
     func testSyncSuggestionsAreSpecificToTheChosenDestination() throws {
-        let home = try temporaryFolder()
+        // Directory enumeration on macOS resolves the temporary root's /var → /private/var alias.
+        let home = try temporaryFolder().resolvingSymlinksInPath()
         let volumes = home.appendingPathComponent("Volumes")
         let baidu = home.appendingPathComponent("Library/CloudStorage/BaiduNetdisk-account")
         let ali = volumes.appendingPathComponent("阿里云盘")
