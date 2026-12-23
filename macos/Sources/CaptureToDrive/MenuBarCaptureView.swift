@@ -1,3 +1,4 @@
+import CaptureCore
 import SwiftUI
 
 // Select the property wrapper when the SDK also exports a State macro.
@@ -33,6 +34,11 @@ struct MenuBarCaptureView: View {
                 })
             }
             Divider()
+            DestinationPicker(model: model).controlSize(.regular)
+            if !model.isFolder && !model.cloud.ready {
+                Button("在主窗口连接云盘…", action: openMainWindow)
+                    .controlSize(.regular)
+            }
             UploadModeControls(model: model).font(.callout)
             Divider()
             status
@@ -53,13 +59,14 @@ struct MenuBarCaptureView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("截图归档").font(.headline).accessibilityAddTraits(.isHeader)
                 Label {
-                    Text(model.firstCheck ? "正在查找 Drive" : model.targetAvailable ? "Drive 同步文件夹可用" : "Drive 待连接")
+                    Text(model.isFolder ? (model.targetAvailable ? "文件夹可用" : "文件夹待连接")
+                         : model.cloud.options.copyFolder == nil ? "仅传云端" : "直传并保留本地副本")
                 } icon: {
-                    Image(systemName: model.targetAvailable ? "externaldrive.fill" : "externaldrive")
+                    Image(systemName: model.isFolder ? "folder" : "icloud.and.arrow.up")
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .help(model.destinationLabel)
+                .help(model.isFolder ? model.destinationLabel : model.cloud.options.destination.title)
             }
             Spacer()
             options
@@ -71,24 +78,30 @@ struct MenuBarCaptureView: View {
             Button(action: openMainWindow) {
                 Label("打开主窗口", systemImage: "macwindow")
             }
-            Button(action: chooseFolder) {
-                Label("选择同步文件夹…", systemImage: "folder.badge.gearshape")
-            }
-            if model.canRediscover {
-                Button(action: model.rediscoverFolder) {
-                    Label("重新自动查找", systemImage: "arrow.clockwise")
+            if model.isFolder {
+                Button(action: chooseFolder) {
+                    Label("选择文件夹…", systemImage: "folder.badge.gearshape")
                 }
-            }
-            if model.targetAvailable {
-                Button(action: model.openFolder) {
-                    Label("打开同步文件夹", systemImage: "folder")
+                if model.canRediscover {
+                    Button(action: model.rediscoverFolder) {
+                        Label("重新自动查找", systemImage: "arrow.clockwise")
+                    }
+                }
+                if model.targetAvailable {
+                    Button(action: model.openFolder) {
+                        Label("打开文件夹", systemImage: "folder")
+                    }
+                } else {
+                    Button(action: model.openDesktopDrive) {
+                        Label("打开 Drive 桌面版", systemImage: "externaldrive")
+                    }
                 }
             } else {
-                Button(action: model.openDesktopDrive) {
-                    Label("打开 Drive 桌面版", systemImage: "externaldrive")
+                ForEach(model.cloud.options.destination.providers, id: \.self) { provider in
+                    Button("打开 \(provider.title)") { model.openWeb(provider) }
                 }
             }
-            if model.canRetry {
+            if model.hasFolderItems {
                 Button(action: model.openPendingFolder) {
                     Label("打开待上传目录", systemImage: "folder")
                 }
@@ -148,16 +161,17 @@ struct MenuBarCaptureView: View {
     private var status: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 8) {
-                statusRow(model.status)
+                statusRow(model.displayStatus)
                 Spacer(minLength: 0)
                 if model.canRetry {
-                    Button(model.pending > 0 ? "重试（\(model.pending)）" : "重试") { Task { await model.refresh() } }
-                        .help("重新检查待上传队列")
-                } else if !model.firstCheck && model.target == nil {
+                    Button("重试（\(model.retryCount)）") { Task { await model.refresh(manual: true) } }
+                        .disabled(model.cloud.sending)
+                        .help("重试未完成的目标")
+                } else if model.isFolder && !model.firstCheck && model.target == nil {
                     Button("选择文件夹…", action: chooseFolder)
                 }
             }
-            if let queueStatus = model.queueStatus { statusRow(queueStatus) }
+            if let extra = model.extraStatus { statusRow(extra) }
         }
         .controlSize(.small)
     }

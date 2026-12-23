@@ -28,18 +28,15 @@
                 </Border>
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="截图归档" FontSize="28" FontWeight="SemiBold" />
-                    <TextBlock Text="把截图和文件归档到 Google Drive" Style="{StaticResource MutedText}" Margin="0,1,0,0" />
+                    <TextBlock x:Name="ArchiveSummary" Style="{StaticResource MutedText}" Margin="0,1,0,0" />
                 </StackPanel>
             </StackPanel>
-            <Button Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource Action}"
-                    Click="OpenWeb_Click" AutomationProperties.Name="打开 Google Drive 网页版">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="Drive 网页版" />
-                    <Path Width="11" Height="11" Margin="9,0,0,0" Stretch="Uniform" VerticalAlignment="Center"
-                          Stroke="{StaticResource Accent}" StrokeThickness="1.25"
-                          Data="M 4,1 L 1,1 1,10 10,10 10,7 M 5,1 L 10,1 10,6 M 10,1 L 5,6" />
-                </StackPanel>
-            </Button>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="GoogleWeb" Content="Google Drive 网页版" Style="{StaticResource Action}"
+                        Click="OpenWeb_Click" />
+                <Button x:Name="OneWeb" Content="OneDrive 网页版" Style="{StaticResource Action}"
+                        Margin="8,0,0,0" Visibility="Collapsed" Click="OpenWeb_Click" />
+            </StackPanel>
         </Grid>
 
         <Grid Grid.Row="2">
@@ -89,13 +86,15 @@
                             </StackPanel>
                         </Grid>
                     </Border>
-                    <StackPanel Grid.Row="4" Orientation="Horizontal">
+                    <DockPanel Grid.Row="4" LastChildFill="False">
                         <Button x:Name="PasteButton" Content="粘贴截图或文件" Style="{StaticResource PrimaryAction}"
                                 Width="148" AutomationProperties.AcceleratorKey="Ctrl+V" Click="Paste_Click" />
                         <Border Style="{StaticResource KeyCap}" Margin="10,0,0,0" VerticalAlignment="Center">
                             <TextBlock Text="Ctrl + V" FontFamily="Consolas" FontSize="13" Foreground="{StaticResource Muted}" />
                         </Border>
-                    </StackPanel>
+                        <Button x:Name="UploadButton" DockPanel.Dock="Right" Content="上传这张截图" Style="{StaticResource Action}"
+                                IsEnabled="False" MinHeight="42" Click="Upload_Click" />
+                    </DockPanel>
                 </Grid>
             </Border>
 
@@ -104,35 +103,67 @@
                     <Border Style="{StaticResource Panel}">
                         <StackPanel>
                             <DockPanel LastChildFill="False">
-                                <TextBlock Text="Google Drive" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                                <TextBlock Text="归档到" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
                                 <Border x:Name="ConnectionBadge" DockPanel.Dock="Right" CornerRadius="5"
                                         Background="{StaticResource SoftAttention}" Padding="8,4">
                                     <TextBlock x:Name="ConnectionText" Text="检测中" Foreground="{StaticResource Attention}"
                                                FontSize="12" FontWeight="SemiBold" />
                                 </Border>
                             </DockPanel>
-                            <TextBlock x:Name="DestinationText" Text="正在查找 Drive 同步文件夹…" Style="{StaticResource MutedText}"
-                                       Margin="0,12,0,12" />
-                            <Button x:Name="ChooseFolderButton" Content="选择同步文件夹" Style="{StaticResource Action}"
-                                    HorizontalAlignment="Stretch" Click="ChooseFolder_Click" />
-                            <Button x:Name="OpenDriveButton" Content="打开 Drive 桌面版" Style="{StaticResource Action}"
-                                    Margin="0,8,0,0" Click="OpenDrive_Click" />
-                            <Button x:Name="OpenFolderButton" Content="打开同步文件夹" Style="{StaticResource Action}"
-                                    Margin="0,8,0,0" Visibility="Collapsed" Click="OpenFolder_Click" />
+                            <ComboBox x:Name="ModePicker" AutomationProperties.Name="归档到" SelectedValuePath="Tag"
+                                      FocusVisualStyle="{StaticResource KeyboardFocus}" Margin="0,12,0,0" MinHeight="36"
+                                      VerticalContentAlignment="Center" Padding="10,5" SelectionChanged="Mode_Changed">
+                                <ComboBoxItem Tag="Google" Content="Google Drive" />
+                                <ComboBoxItem Tag="OneDrive" Content="OneDrive" />
+                                <ComboBoxItem Tag="Both" Content="同时上传至两者" />
+                                <ComboBoxItem Tag="Folder" Content="仅保存到文件夹" />
+                            </ComboBox>
+                            <ItemsControl x:Name="Connections">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,12,0,0">
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Right" Content="断开" Click="Disconnect_Click"
+                                                        AutomationProperties.Name="{Binding DisconnectName}" Margin="6,0,0,0"
+                                                        Visibility="{Binding DisconnectVisibility}" MinHeight="30"
+                                                        Style="{StaticResource Action}" />
+                                                <Button DockPanel.Dock="Right" Content="{Binding ConnectText}"
+                                                        AutomationProperties.Name="{Binding ConnectName}" Click="Connect_Click"
+                                                        Style="{StaticResource Action}" MinHeight="30" />
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            </DockPanel>
+                                            <TextBlock Text="{Binding State}" Style="{StaticResource MutedText}" Margin="0,4,0,0" />
+                                            <TextBlock Text="{Binding Location}" Style="{StaticResource MutedText}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <StackPanel x:Name="FolderPanel" Visibility="Collapsed">
+                                <TextBlock x:Name="DestinationText" Style="{StaticResource MutedText}" Margin="0,12" />
+                                <Button x:Name="ChooseFolderButton" Content="选择同步文件夹" Style="{StaticResource Action}"
+                                        Click="ChooseFolder_Click" />
+                                <Button x:Name="OpenDriveButton" Content="打开 Drive 桌面版" Style="{StaticResource Action}"
+                                        Margin="0,8,0,0" Click="OpenDrive_Click" />
+                                <Button x:Name="OpenFolderButton" Content="打开同步文件夹" Style="{StaticResource Action}"
+                                        Margin="0,8,0,0" Visibility="Collapsed" Click="OpenFolder_Click" />
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource Panel}" Margin="0,12,0,0">
+                    <Border Style="{StaticResource Panel}" Padding="20,12" Margin="0,12,0,0">
                         <StackPanel>
-                            <TextBlock Text="上传方式" Style="{StaticResource SectionTitle}" />
                             <ToggleButton x:Name="AutomaticToggle" Content="粘贴后自动上传" Style="{StaticResource UploadToggle}"
-                                          Margin="0,5,0,6" Click="Automatic_Click" />
-                            <Button x:Name="UploadButton" Content="上传这张截图" Style="{StaticResource Action}"
-                                    IsEnabled="False" Click="Upload_Click" />
+                                          Click="Automatic_Click" />
+                            <ToggleButton x:Name="CopyToggle" Content="同时保留本地副本" Style="{StaticResource UploadToggle}"
+                                          Click="Copy_Click" />
+                            <StackPanel x:Name="CopyDetails" Visibility="Collapsed">
+                                <TextBlock x:Name="CopyPath" Style="{StaticResource MutedText}" />
+                                <Button x:Name="ChangeCopyButton" Content="更改副本文件夹" Style="{StaticResource Action}"
+                                        Margin="0,8,0,4" Click="ChangeCopy_Click" />
+                            </StackPanel>
                             <StackPanel x:Name="PendingPanel" Visibility="Collapsed" Margin="0,12,0,0">
-                                <Border Height="1" Background="{StaticResource Border}" Margin="0,0,0,10" />
-                                <DockPanel LastChildFill="True">
-                                    <Button x:Name="RetryButton" Content="重试" DockPanel.Dock="Right" MinHeight="28"
+                                <DockPanel>
+                                    <Button x:Name="RetryButton" Content="重试" DockPanel.Dock="Right" MinHeight="30"
                                             Style="{StaticResource Action}" Click="Retry_Click" />
                                     <TextBlock x:Name="PendingText" Style="{StaticResource MutedText}" VerticalAlignment="Center" />
                                 </DockPanel>
@@ -141,6 +172,27 @@
                             </StackPanel>
                         </StackPanel>
                     </Border>
+
+                    <Border x:Name="CloudPendingPanel" Visibility="Collapsed" Style="{StaticResource Panel}" Margin="0,12,0,0">
+                        <StackPanel>
+                            <DockPanel>
+                                <Button x:Name="CloudRetryButton" Content="重试" DockPanel.Dock="Right" MinHeight="30"
+                                        AutomationProperties.Name="仅重试未完成的目标" Style="{StaticResource Action}"
+                                        Click="CloudRetry_Click" />
+                                <TextBlock x:Name="CloudPendingText" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <TextBlock Text="队列仅在内存中，退出后无法恢复。重试仍使用提交时的账号和位置。"
+                                       Style="{StaticResource MutedText}" Margin="0,6" />
+                            <Expander Header="各目标进度" FocusVisualStyle="{StaticResource KeyboardFocus}">
+                                <TextBlock x:Name="CloudPendingDetail" Style="{StaticResource MutedText}" Margin="0,8,0,0" />
+                            </Expander>
+                        </StackPanel>
+                    </Border>
+                    <StackPanel x:Name="LegacyPanel" Visibility="Collapsed" Margin="4,12,4,0">
+                        <Button x:Name="LegacyQueueButton" Style="{StaticResource Action}" Click="OpenPending_Click" />
+                        <TextBlock Text="旧队列不会直传。选择“仅保存到文件夹”可按原方式继续。"
+                                   Style="{StaticResource MutedText}" Margin="0,6,0,0" />
+                    </StackPanel>
                 </StackPanel>
             </ScrollViewer>
         </Grid>

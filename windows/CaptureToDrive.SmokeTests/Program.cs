@@ -38,6 +38,10 @@ internal static class Program
         var root = Directory.CreateTempSubdirectory("CaptureToDrive-");
         try
         {
+            await CloudArchiveChecks.RunAsync();
+            await CloudAuthChecks.RunAsync();
+            await CloudUploadChecks.RunAsync();
+            await VerifyCloudPreviewAndTrayExitAsync(root.FullName);
             VerifyOfflineAndCollision(root.FullName);
             VerifyQueueIsolation(root.FullName);
             VerifyPublishedAlternateRetry(root.FullName);
@@ -149,12 +153,95 @@ internal static class Program
         Console.WriteLine("Passed repeat submission after publication and before queue cleanup.");
     }
 
+    private static async Task VerifyCloudPreviewAndTrayExitAsync(string root)
+    {
+        var store = new CaptureStore(Path.Combine(root, "cloud-ui"));
+        string oldFolder = Directory.CreateDirectory(Path.Combine(root, "old-sync")).FullName;
+        store.SaveSettings(new CaptureSettings(new DriveTarget(oldFolder, false)));
+        store.EnqueueScreenshot(stream => stream.WriteByte(42));
+        bool connected = false;
+        int calls = 0;
+        bool approved = false;
+        int warned = 0;
+        bool closed = false;
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var archive = new CloudArchive(store, p => Task.FromResult(connected ? new CloudAccount(p, "id", "test") : null),
+            (_, _) => Task.FromResult("test"), async (file, account, _) =>
+            {
+                using var data = new MemoryStream(file.Data, writable: false);
+                var png = new PngBitmapDecoder(data, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                if (file.ContentType == "image/png" && png.Frames[0].PixelWidth == 2 && png.Frames[0].PixelHeight == 1)
+                    calls++;
+                await finish.Task;
+                if (account.Provider == CloudProvider.OneDrive) throw new CloudFailure("offline");
+                return new CloudReceipt("ok", file.Name, new Uri("https://drive.google.com/file/d/test/view"));
+            }, _ => { });
+        var window = new MainWindow(store, () => throw new InvalidOperationException("No folder discovery in cloud mode"),
+            archive, count => { warned = count; return approved; });
+        window.Closed += (_, _) => closed = true;
+        window.Show();
+        try
+        {
+            var paste = (Button)window.FindName("PasteButton");
+            var upload = (Button)window.FindName("UploadButton");
+            var mode = (ComboBox)window.FindName("ModePicker");
+            var legacy = (Button)window.FindName("LegacyQueueButton");
+            await UntilAsync(() => paste.IsEnabled && legacy.IsVisible, "legacy inspection without processing");
+            Clipboard.SetImage(BitmapSource.Create(2, 1, 96, 96, PixelFormats.Bgr24, null,
+                new byte[] { 0, 0, 255, 255, 0, 0 }, 6));
+            paste.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(() => paste.IsEnabled && upload.IsEnabled, "preview while disconnected");
+            Require(((TextBlock)window.FindName("StatusTitle")).Text == "仅预览，尚未提交"
+                && ((TextBlock)window.FindName("StatusDetail")).Text.Contains("Google Drive"),
+                "A disconnected paste must explicitly remain a preview and identify the missing service.");
+            connected = true;
+            mode.SelectedValue = ArchiveMode.Both.ToString();
+            await UntilAsync(() => paste.IsEnabled && store.ReadSettings().Mode == ArchiveMode.Both, "choice of both services");
+            Require(archive.Count == 0 && calls == 0 && upload.IsEnabled && store.CountPending() == 1
+                && !Directory.EnumerateFileSystemEntries(oldFolder).Any(),
+                "Connecting or switching modes must not submit either the preview or the old disk queue.");
+            upload.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var connections = (ItemsControl)window.FindName("Connections");
+            await UntilAsync(() => calls == 2 && archive.Sending, "simultaneous uploads of the same PNG");
+            Require(!connections.IsEnabled && paste.IsEnabled, "Changing identities should wait, pasting should not.");
+            Require(!upload.IsEnabled && store.CountPending() == 1, "A retry must not submit a second entire capture.");
+            var automatic = (System.Windows.Controls.Primitives.ToggleButton)window.FindName("AutomaticToggle");
+            automatic.IsChecked = false;
+            automatic.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(() => paste.IsEnabled && !store.ReadSettings().AutoUpload, "manual preview during upload");
+            paste.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(() => paste.IsEnabled && upload.IsEnabled, "second manual preview");
+            var status = (TextBlock)window.FindName("StatusTitle");
+            string before = status.Text;
+            finish.SetResult();
+            await UntilAsync(() => !archive.Sending && connections.IsEnabled, "partially successful previous upload");
+            Require(status.Text == before && ((Button)window.FindName("GoogleWeb")).Tag is null
+                && archive.Count == 1 && calls == 2, "A delayed receipt must not replace the new preview or its links.");
+            window.Close();
+            await UntilAsync(() => !window.IsVisible && !closed, "hide pending upload in tray");
+            window.ExitFromTray();
+            Require(warned == 1 && !closed && archive.Count == 1, "Declining exit must keep the in-memory item.");
+            Require(((Button)window.FindName("CloudRetryButton")).IsEnabled, "Cancelled exit must leave retry available.");
+            approved = true;
+            window.ExitFromTray();
+            await UntilAsync(() => closed && archive.Count == 0, "confirmed discard on full exit");
+        }
+        finally
+        {
+            finish.TrySetResult();
+            approved = true;
+            if (!closed) window.ExitFromTray();
+            Clipboard.Clear();
+        }
+        Console.WriteLine("Passed disconnected preview, mode switch, cloud PNG and tray cancellation.");
+    }
+
     private static async Task VerifyClipboardAndTrayAsync(string root)
     {
         string destination = Path.Combine(root, "ui-drive");
         Directory.CreateDirectory(destination);
         var store = new CaptureStore(Path.Combine(root, "ui-profile"));
-        store.SaveSettings(new CaptureSettings(new DriveTarget(destination, false), AutoUpload: false));
+        store.SaveSettings(new CaptureSettings(new DriveTarget(destination, false), AutoUpload: false, Mode: ArchiveMode.Folder));
         string first = Path.Combine(root, "notes.txt");
         string second = Path.Combine(root, "figures.zip");
         File.WriteAllText(first, "clipboard smoke check");
@@ -227,7 +314,7 @@ internal static class Program
     private static async Task VerifyRetryAfterDiscoveryFailureAsync(string root)
     {
         var store = new CaptureStore(Path.Combine(root, "partial-profile"));
-        store.SaveSettings(new CaptureSettings(AutoUpload: false));
+        store.SaveSettings(new CaptureSettings(AutoUpload: false, Mode: ArchiveMode.Folder));
         bool discoveryFails = false;
         var window = new MainWindow(store, () => discoveryFails ? throw new IOException("Drive unavailable") : []);
         window.Show();
@@ -268,6 +355,7 @@ internal static class Program
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var store = new CaptureStore(Path.Combine(root, "exit-profile"));
+        store.SaveSettings(new CaptureSettings(Mode: ArchiveMode.Folder));
         var window = new MainWindow(store, () =>
         {
             entered.SetResult();

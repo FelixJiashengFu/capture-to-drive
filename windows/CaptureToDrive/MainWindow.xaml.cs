@@ -17,6 +17,9 @@ public partial class MainWindow : Window
     private readonly Func<IReadOnlyList<DriveTarget>> _discover;
     private readonly DispatcherTimer _refreshTimer = new() { Interval = TimeSpan.FromSeconds(12) };
     private readonly TrayIcon _trayIcon;
+    private readonly CloudAuth _auth;
+    private readonly CloudArchive _archive;
+    private readonly Func<int, bool> _confirmExit;
     private CaptureSettings _settings;
     private Preview? _capture;
     private bool _requiresFolderChoice;
@@ -28,16 +31,23 @@ public partial class MainWindow : Window
     private bool _exitRequested;
     private WindowState _restoredState = WindowState.Normal;
 
-    private sealed class Preview(ClipboardEntry entry)
+    private sealed class Preview(ClipboardEntry entry, IReadOnlyList<CloudSource> sources)
     {
         public ClipboardEntry Entry { get; } = entry;
+        public IReadOnlyList<CloudSource> Sources { get; } = sources;
+        public CloudImport? Submission { get; set; }
         public bool Submitted { get; set; }
     }
 
-    internal MainWindow(CaptureStore store, Func<IReadOnlyList<DriveTarget>>? discover = null)
+    internal MainWindow(CaptureStore store, Func<IReadOnlyList<DriveTarget>>? discover = null,
+        CloudArchive? archive = null, Func<int, bool>? confirmExit = null)
     {
         _store = store;
         _discover = discover ?? DriveDesktop.Discover;
+        _auth = new CloudAuth(store.ProfileFolder);
+        var uploader = new CloudUploader();
+        _archive = archive ?? new CloudArchive(store, _auth.AccountAsync, _auth.TokenAsync, uploader.UploadAsync, uploader.Forget);
+        _confirmExit = confirmExit ?? ConfirmExit;
         InitializeComponent();
         _trayIcon = new TrayIcon(RestoreFromTray, ExitFromTray);
 
@@ -49,17 +59,20 @@ public partial class MainWindow : Window
         {
             _settings = new CaptureSettings(AutoUpload: false);
             _requiresFolderChoice = true;
-            SetStatus("请选择同步文件夹以恢复设置", "本机待上传的文件仍然保留。", attention: true);
+            SetStatus("无法读取设置，请重新选择归档目标", "已关闭自动上传，原文件夹队列仍然保留。", attention: true);
         }
 
-        AutomaticToggle.IsChecked = _settings.AutoUpload;
-        AutomaticToggle.IsEnabled = !_requiresFolderChoice;
+        UpdateControls();
         Loaded += async (_, _) =>
         {
             _refreshTimer.Start();
-            await RunAsync(RefreshDriveAsync);
+            await RunAsync(RefreshSelectedAsync);
         };
-        _refreshTimer.Tick += async (_, _) => await RunAsync(RefreshDriveAsync);
+        _refreshTimer.Tick += async (_, _) =>
+        {
+            if (_settings.Mode == ArchiveMode.Folder) await RunAsync(RefreshDriveAsync);
+            else await DrainCloudAsync();
+        };
     }
 
     protected override void OnStateChanged(EventArgs e)
@@ -113,16 +126,27 @@ public partial class MainWindow : Window
 
         _exitPending = true;
         _refreshTimer.Stop();
-        if (_isBusy)
+        if (_isBusy || _archive.Sending)
         {
-            SetStatus("正在完成当前操作，随后退出");
+            SetStatus("正在完成当前操作，随后确认退出");
+            return;
         }
-        else
+        if (_archive.Count > 0 && !_confirmExit(_archive.Count))
         {
-            _exitRequested = true;
-            Close();
+            _exitPending = false;
+            _refreshTimer.Start();
+            UpdateControls();
+            SetStatus("已取消退出", "未完成的项目仍在内存队列中。", attention: true);
+            return;
         }
+        _exitRequested = true;
+        _archive.DiscardPending();
+        Close();
     }
+
+    private static bool ConfirmExit(int count) => MessageBox.Show(
+        $"还有 {count} 个项目未完成上传或本地副本。队列仅保存在内存中，退出后无法恢复。\n\n放弃未完成的操作并退出？",
+        "退出截图归档", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
 
     private async void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -187,16 +211,18 @@ public partial class MainWindow : Window
             return;
         }
 
-        SetPreview(entry);
+        var sources = await Task.Run(() => entry.Files.Select(CloudSource.Inspect).ToArray());
+        SetPreview(entry, sources);
         if (_settings.AutoUpload)
             await QueueCaptureAsync();
         else
-            SetStatus("已就绪", $"点击“{UploadButton.Content}”开始保存。");
+            SetStatus("仅预览，尚未提交", $"点击“{UploadButton.Content}”提交到所选位置。");
     }
 
-    private void SetPreview(ClipboardEntry entry)
+    private void SetPreview(ClipboardEntry entry, IReadOnlyList<CloudSource> sources)
     {
-        _capture = new Preview(entry);
+        ClearWebLinks();
+        _capture = new Preview(entry, sources);
         PreviewImage.Source = entry.Image;
         bool isImage = entry.Image is not null;
         PreviewImage.Visibility = isImage ? Visibility.Visible : Visibility.Collapsed;
@@ -208,13 +234,18 @@ public partial class MainWindow : Window
         FileNames.Text = string.Join(Environment.NewLine, entry.Files.Take(5).Select(Path.GetFileName));
         if (entry.Files.Count > 5)
             FileNames.Text += $"{Environment.NewLine}另有 {entry.Files.Count - 5} 个文件";
-        UploadButton.Content = isImage ? "上传这张截图" : "上传文件";
+        UpdateSubmitLabel();
     }
 
     private async Task QueueCaptureAsync()
     {
         if (_capture is not { Submitted: false } capture)
             return;
+        if (_settings.Mode != ArchiveMode.Folder)
+        {
+            await QueueCloudAsync(capture);
+            return;
+        }
 
         capture.Submitted = true;
         SetStatus(capture.Entry.Image is null ? "正在保存文件" : "正在保存截图");
@@ -233,7 +264,7 @@ public partial class MainWindow : Window
 
         // Keep the unsaved selection retryable even if the subsequent Drive refresh fails.
         if (report.Failed.Count > 0)
-            SetPreview(new ClipboardEntry(null, report.Failed));
+            SetPreview(new ClipboardEntry(null, report.Failed), capture.Sources.Where(s => report.Failed.Contains(s.Path)).ToArray());
 
         if (report.Saved.Count > 0)
         {
@@ -251,6 +282,7 @@ public partial class MainWindow : Window
 
     private async Task RefreshDriveAsync()
     {
+        if (_settings.Mode != ArchiveMode.Folder) return;
         if (_settings.Target is null && !_requiresFolderChoice)
         {
             IReadOnlyList<DriveTarget> found = await Task.Run(_discover);
@@ -298,11 +330,15 @@ public partial class MainWindow : Window
         _isBusy = true;
         UpdateControls();
         try { await action(); }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
-            or FormatException or InvalidOperationException or ExternalException or NotSupportedException)
+        catch (CloudFailure failure)
         {
-            SetStatus("未能完成保存操作", "请检查同步文件夹和本机剩余空间，然后重试。", attention: true);
-            StatusBar.ToolTip = exception.Message;
+            SetStatus("未能完成操作", failure.Message, attention: true);
+        }
+        catch (OperationCanceledException) { SetStatus("操作已取消"); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+            or FormatException or InvalidOperationException or ExternalException or NotSupportedException or ArgumentException)
+        {
+            SetStatus("未能完成操作", "请检查源文件、目标位置和本机读写权限后重试。", attention: true);
         }
         finally
         {
@@ -310,23 +346,24 @@ public partial class MainWindow : Window
             UpdateControls();
             if (_exitPending)
                 ExitFromTray();
+            else
+                await DrainCloudAsync();
         }
     }
 
     private void UpdateControls()
     {
+        bool folder = _settings.Mode == ArchiveMode.Folder;
+        UpdateCloudControls(folder);
         AutomaticToggle.IsChecked = _settings.AutoUpload;
-        AutomaticToggle.IsEnabled = !_requiresFolderChoice && !_isBusy;
+        AutomaticToggle.IsEnabled = (!folder || !_requiresFolderChoice) && !_isBusy;
         UploadButton.IsEnabled = !_isBusy && _capture is { Submitted: false };
         PasteButton.IsEnabled = !_isBusy;
         ChooseFolderButton.IsEnabled = !_isBusy;
         RetryButton.IsEnabled = !_isBusy;
         PendingText.Text = $"{_remaining} 个待上传";
-        PendingPanel.Visibility = _remaining > 0 ? Visibility.Visible : Visibility.Collapsed;
-
-        ConnectionBadge.Background = BrushFor(_targetAvailable ? "SoftAccent" : "SoftAttention");
-        ConnectionText.Foreground = BrushFor(_targetAvailable ? "Accent" : "Attention");
-        ConnectionText.Text = _targetAvailable ? "可用" : "待连接";
+        PendingPanel.Visibility = folder && _remaining > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (!folder) return;
 
         DriveTarget? target = _settings.Target;
         DestinationText.Text = target?.Folder ?? (_multipleTargets
@@ -352,8 +389,12 @@ public partial class MainWindow : Window
 
     private Brush BrushFor(string key) => (Brush)FindResource(key);
 
-    private void OpenWeb_Click(object sender, RoutedEventArgs e) =>
-        OpenCompanion(() => DriveDesktop.Open(DriveDesktop.WebDrive));
+    private void OpenWeb_Click(object sender, RoutedEventArgs e)
+    {
+        var button = sender == OneWeb ? OneWeb : GoogleWeb;
+        string home = button == OneWeb ? "https://onedrive.live.com/" : DriveDesktop.WebDrive;
+        OpenCompanion(() => DriveDesktop.Open((button.Tag as Uri)?.AbsoluteUri ?? home), "请检查默认浏览器是否可用。");
+    }
 
     private void OpenDrive_Click(object sender, RoutedEventArgs e) => OpenCompanion(DriveDesktop.OpenDesktop);
 

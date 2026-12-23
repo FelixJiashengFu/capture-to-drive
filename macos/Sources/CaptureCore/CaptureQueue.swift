@@ -35,14 +35,17 @@ public actor CaptureQueue {
         }
 
         var collisionName: String {
-            let id = entry.lastPathComponent.suffix(12)
-            let suffix = " (\(id))"
-            let ext = (name as NSString).pathExtension
-            let ending = ext.isEmpty ? suffix : suffix + "." + ext
-            var stem = (name as NSString).deletingPathExtension
-            while !stem.isEmpty, stem.utf8.count + ending.utf8.count > 255 { stem.removeLast() }
-            return stem.isEmpty ? "File-\(id)" : stem + ending
+            CaptureQueue.alternateName(name, id: entry.lastPathComponent.suffix(12))
         }
+    }
+
+    private static func alternateName(_ name: String, id: Substring) -> String {
+        let suffix = " (\(id))"
+        let ext = (name as NSString).pathExtension
+        let ending = ext.isEmpty ? suffix : suffix + "." + ext
+        var stem = (name as NSString).deletingPathExtension
+        while !stem.isEmpty, stem.utf8.count + ending.utf8.count > 255 { stem.removeLast() }
+        return stem.isEmpty ? "File-\(id)" : stem + ending
     }
 
     private enum FileError: Error { case notAFile, invalidPendingItem, nameConflict }
@@ -58,7 +61,7 @@ public actor CaptureQueue {
 
     public func enqueue(_ png: Data) throws -> String {
         try ensurePendingDirectory()
-        let name = "Screenshot-\(newIdentifier()).png"
+        let name = "Screenshot-\(Self.newIdentifier()).png"
         let destination = pending.appendingPathComponent(name)
         try writeCompleteItem(to: destination) { try png.write(to: $0, options: .withoutOverwriting) }
         return name
@@ -86,7 +89,7 @@ public actor CaptureQueue {
             throw FileError.notAFile
         }
         try ensurePendingDirectory()
-        let entry = pending.appendingPathComponent("File-\(newIdentifier())", isDirectory: true)
+        let entry = pending.appendingPathComponent("File-\(Self.newIdentifier())", isDirectory: true)
         try writeCompleteItem(to: entry) { staging in
             try files.createDirectory(at: staging, withIntermediateDirectories: false)
             let payload = staging.appendingPathComponent("payload")
@@ -97,12 +100,43 @@ public actor CaptureQueue {
         return name
     }
 
-    private func newIdentifier() -> String {
+    static func newIdentifier() -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd_HHmmss"
         let suffix = UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12).lowercased()
         return "\(formatter.string(from: Date()))-\(suffix)"
+    }
+
+    /// Inspect legacy entries without retiring, copying or creating anything in cloud mode.
+    public func pendingCount() throws -> Int {
+        guard let type = try itemType(at: pending) else { return 0 }
+        guard type == .typeDirectory else { throw FileError.invalidPendingItem }
+        return try files.contentsOfDirectory(atPath: pending.path).filter {
+            $0.hasPrefix("File-") || ($0.hasPrefix("Screenshot-") && $0.hasSuffix(".png"))
+        }.count
+    }
+
+    /// Local copies are an explicit extra destination, never staged in the legacy Pending folder.
+    public func saveCopy(_ file: CloudFile, in folder: URL) throws -> String {
+        let target = DriveTarget(root: folder, useArchiveSubfolder: false)
+        guard isSafeFileName(file.name), permitsDestination(target),
+              (try? itemType(at: target.folder)) == .typeDirectory else {
+            throw CloudFailure("本地副本目录不可用，请恢复原目录后重试。", retryable: true)
+        }
+        let suffix = file.id.uuidString.lowercased().suffix(12)
+        let candidates = [file.name, Self.alternateName(file.name, id: suffix)]
+        do {
+            for name in candidates {
+                let destination = target.folder.appendingPathComponent(name)
+                guard try itemType(at: destination) == nil else { continue }
+                try writeCompleteItem(to: destination) { try file.data.write(to: $0, options: .withoutOverwriting) }
+                return name
+            }
+        } catch {
+            throw CloudFailure("副本写入失败，请检查原目录的空间和权限。", retryable: true)
+        }
+        throw CloudFailure("副本目录有同名文件，未覆盖。请移走冲突文件后重试。")
     }
 
     public func submit(to target: DriveTarget?) throws -> SyncResult {

@@ -9,7 +9,10 @@ using Microsoft.Win32.SafeHandles;
 
 namespace CaptureToDrive;
 
-internal sealed record CaptureSettings(DriveTarget? Target = null, bool AutoUpload = true);
+internal enum ArchiveMode { Google, OneDrive, Both, Folder }
+
+internal sealed record CaptureSettings(DriveTarget? Target = null, bool AutoUpload = true,
+    ArchiveMode Mode = ArchiveMode.Google, string? CopyFolder = null);
 
 internal sealed record SyncResult(int Remaining, IReadOnlyList<string> Submitted, string? Error = null,
     bool TargetAvailable = false);
@@ -18,6 +21,7 @@ internal sealed record EnqueueResult(IReadOnlyList<string> Saved, IReadOnlyList<
 internal sealed class CaptureStore(string profile)
 {
     private readonly string _settingsPath = Path.Combine(profile, "settings.json");
+    public string ProfileFolder => profile;
     public string PendingFolder { get; } = Path.Combine(profile, "Pending");
 
     private const string InternalDestinationMessage =
@@ -29,23 +33,22 @@ internal sealed class CaptureStore(string profile)
     {
         public bool IsCopiedFile => Entry != Source;
         public string OrderKey => Path.GetFileName(Entry).Split('-', 2)[1];
+    }
 
-        public string CollisionName()
+    private static string CollisionName(string name, string id)
+    {
+        string ending = $" ({id})" + Path.GetExtension(name);
+        string stem = Path.GetFileNameWithoutExtension(name);
+        int limit = 255 - ending.Length;
+        if (limit <= 0 || stem.Length == 0)
+            return $"File-{id}";
+        if (stem.Length > limit)
         {
-            string id = Path.GetFileName(Entry)[^12..];
-            string ending = $" ({id})" + Path.GetExtension(Name);
-            string stem = Path.GetFileNameWithoutExtension(Name);
-            int limit = 255 - ending.Length;
-            if (limit <= 0 || stem.Length == 0)
-                return $"File-{id}";
-            if (stem.Length > limit)
-            {
-                if (char.IsHighSurrogate(stem[limit - 1]))
-                    limit--;
-                stem = stem[..limit];
-            }
-            return stem + ending;
+            if (char.IsHighSurrogate(stem[limit - 1]))
+                limit--;
+            stem = stem[..limit];
         }
+        return stem + ending;
     }
 
     public CaptureSettings ReadSettings()
@@ -55,6 +58,8 @@ internal sealed class CaptureStore(string profile)
 
         var settings = JsonSerializer.Deserialize<CaptureSettings>(File.ReadAllText(_settingsPath))
             ?? throw new JsonException("The settings file is empty.");
+        if (!Enum.IsDefined(settings.Mode) || settings.CopyFolder is { } folder && !Path.IsPathFullyQualified(folder))
+            throw new JsonException("The archive destination is invalid.");
         if (settings.Target is { } target)
         {
             try
@@ -73,11 +78,33 @@ internal sealed class CaptureStore(string profile)
 
     public void SaveSettings(CaptureSettings settings)
     {
-        if (settings.Target is { } target && GetDestinationError(target) is { } error)
+        if (settings.Mode == ArchiveMode.Folder && settings.Target is { } target && GetDestinationError(target) is { } error)
             throw new InvalidOperationException(error);
+        if (settings.Mode != ArchiveMode.Folder && settings.CopyFolder is { } folder
+            && GetCopyFolderError(folder) is { } copyError)
+            throw new InvalidOperationException(copyError);
 
         Directory.CreateDirectory(profile);
         WriteFile(_settingsPath, file => JsonSerializer.Serialize(file, settings), overwrite: true);
+    }
+
+    // Unlike SubmitPending, inspection must not even clean up retired queue entries.
+    public int CountPending() => !Directory.Exists(PendingFolder) ? 0
+        : Directory.EnumerateFileSystemEntries(PendingFolder, "Screenshot-*.png").Count()
+        + Directory.EnumerateFileSystemEntries(PendingFolder, "File-*").Count();
+
+    public string? GetCopyFolderError(string path) =>
+        !Path.IsPathFullyQualified(path) || IsInternalDestination(path)
+            ? "请选择应用数据目录之外的本地副本文件夹。" : null;
+
+    public string SaveCopy(CloudFile file, string folder)
+    {
+        if (GetCopyFolderError(folder) is { } error) throw new CloudFailure(error);
+        if (!IsFileName(file.Name) || !Directory.Exists(folder)) throw new IOException();
+        string name = Path.Exists(Path.Combine(folder, file.Name))
+            ? CollisionName(file.Name, file.Id.ToString("N")[..12]) : file.Name;
+        WriteFile(Path.Combine(folder, name), output => output.Write(file.Data), overwrite: false);
+        return name;
     }
 
     public string EnqueueScreenshot(Action<Stream> writePng)
@@ -128,7 +155,7 @@ internal sealed class CaptureStore(string profile)
         return name;
     }
 
-    private static string NewIdentifier()
+    internal static string NewIdentifier()
     {
         string stamp = DateTime.Now.ToString("yyyy-MM-dd_HHmmss", CultureInfo.InvariantCulture);
         return $"{stamp}-{Guid.NewGuid().ToString("N")[..12]}";
@@ -221,7 +248,8 @@ internal sealed class CaptureStore(string profile)
     private static string? PublishItem(PendingItem item, string folder)
     {
         string destination = Path.Combine(folder, item.Name);
-        string? alternate = item.IsCopiedFile ? Path.Combine(folder, item.CollisionName()) : null;
+        string? alternate = item.IsCopiedFile
+            ? Path.Combine(folder, CollisionName(item.Name, Path.GetFileName(item.Entry)[^12..])) : null;
         if (alternate is not null && HaveSameContent(item.Source, alternate))
             return alternate;
         if (Path.Exists(destination))
@@ -296,7 +324,7 @@ internal sealed class CaptureStore(string profile)
         return (pending.OrderBy(item => item.OrderKey, StringComparer.Ordinal).ToArray(), invalid);
     }
 
-    private static bool IsFileName(string name)
+    internal static bool IsFileName(string name)
     {
         if (string.IsNullOrEmpty(name) || name.Length > 255 || name.EndsWith(' ') || name.EndsWith('.')
             || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
